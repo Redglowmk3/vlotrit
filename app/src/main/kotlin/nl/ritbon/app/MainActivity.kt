@@ -663,6 +663,7 @@ private fun RitbonApp() {
     LaunchedEffect(Unit) {
         if (prefs.getString(KEY_VEHICLES, null) == null) writeVehicleProfiles(prefs, profiles)
         prefs.edit().putString(KEY_SELECTED_VEHICLE, selectedVehicleId).apply()
+        scheduleUpdateNotificationChecks(context)
         val announcementRequest = androidx.work.PeriodicWorkRequestBuilder<CommunityAnnouncementWorker>(15, java.util.concurrent.TimeUnit.MINUTES)
             .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
             .build()
@@ -2076,6 +2077,7 @@ private fun SettingsTab(
     var bluetoothVehicleId by remember { mutableStateOf(prefs.getString("setting_bluetooth_vehicle_id", selectedVehicleId) ?: selectedVehicleId) }
     var bluetoothAutoVehicle by remember { mutableStateOf(prefs.getBoolean("setting_bluetooth_auto_vehicle", false)) }
     var bluetoothAutoStart by remember { mutableStateOf(prefs.getBoolean("setting_bluetooth_auto_start", false)) }
+    var updateNotifications by remember { mutableStateOf(prefs.getBoolean("setting_update_notifications", false)) }
     val bluetoothPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) loadBondedBluetoothDevices(context) { bluetoothDevices = it; bluetoothStatus = if (it.isEmpty()) "Geen gekoppelde apparaten gevonden." else "Kies het Bluetooth-apparaat van je auto." }
         else bluetoothStatus = "Bluetooth-toegang is nodig om een gekoppeld autoapparaat te kiezen."
@@ -2139,6 +2141,9 @@ private fun SettingsTab(
                 })
                 SettingToggle("Rit starten bij verbinden", "Probeert automatisch GPS-registratie te starten zodra de auto verbindt. Android kan automatisch starten op de achtergrond beperken.", bluetoothAutoStart, {
                     bluetoothAutoStart = it; prefs.edit().putBoolean("setting_bluetooth_auto_start", it).apply()
+                })
+                SettingToggle("Meldingen bij nieuwe updates", "Stuur één melding als er een nieuwe VLOTRIT-release op GitHub staat.", updateNotifications, {
+                    updateNotifications = it; prefs.edit().putBoolean("setting_update_notifications", it).apply()
                 })
                 if (bluetoothStatus.isNotBlank()) Text(bluetoothStatus, color = Muted, fontSize = 12.sp)
             }

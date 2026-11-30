@@ -23,9 +23,7 @@ internal fun scheduleUpdateNotificationChecks(context: Context) {
         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
         .build()
     WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
-        UPDATE_NOTIFICATION_WORK,
-        ExistingPeriodicWorkPolicy.KEEP,
-        request
+        UPDATE_NOTIFICATION_WORK, ExistingPeriodicWorkPolicy.KEEP, request
     )
 }
 
@@ -33,24 +31,12 @@ class UpdateNotificationWorker(context: Context, parameters: WorkerParameters) :
     override suspend fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean("setting_update_notifications", false)) return Result.success()
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
-                applicationContext,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) return Result.success()
-
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return Result.success()
         return try {
-            val currentVersion = applicationContext.packageManager
-                .getPackageInfo(applicationContext.packageName, 0).versionName ?: "0"
-            val release = withContext(Dispatchers.IO) {
-                fetchLatestRelease("redglowmk3/vlotrit", currentVersion)
-            }
-            if (compareVersionNames(release.versionName, currentVersion) > 0) {
-                postUpdateAvailableNotification(applicationContext, prefs, release)
-            }
+            val version = applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName ?: "0"
+            val release = withContext(Dispatchers.IO) { fetchLatestRelease("redglowmk3/vlotrit", version) }
+            if (compareVersionNames(release.versionName, version) > 0) postUpdateAvailableNotification(applicationContext, prefs, release)
             Result.success()
-        } catch (_: Exception) {
-            Result.retry()
-        }
+        } catch (_: Exception) { Result.retry() }
     }
 }
