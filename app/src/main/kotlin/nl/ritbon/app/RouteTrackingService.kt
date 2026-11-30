@@ -44,7 +44,7 @@ class RouteTrackingService : Service(), LocationListener {
             return START_STICKY
         }
         if (intent?.action == ACTION_STOP_WORKDAY) {
-            saveAutomaticBusinessTrip(prefs)
+            saveAutomaticBusinessTrip(prefs, this)
             prefs.edit().putBoolean(KEY_WORKDAY_ACTIVE, false).apply()
             stopSelf()
             return START_NOT_STICKY
@@ -80,6 +80,7 @@ class RouteTrackingService : Service(), LocationListener {
                 prefs.edit().putBoolean(KEY_BUSINESS_TRIP_ACTIVE, true).putBoolean(KEY_RUNNING, true)
                     .putFloat(KEY_START_ODO, prefs.getFloat(KEY_LAST_ODO, 0f)).putFloat(KEY_TRACKED_KM, 0f)
                     .putString(KEY_ROUTE, routeStart).putLong(KEY_STARTED_AT, now).putLong(KEY_BUSINESS_LAST_MOVING_AT, now).apply()
+                scheduleLongTripReminder(this, prefs, now)
                 recordTripLocation(location)
             } else {
                 prefs.edit().putFloat(KEY_LAST_LAT, location.latitude.toFloat()).putFloat(KEY_LAST_LON, location.longitude.toFloat()).apply()
@@ -92,7 +93,7 @@ class RouteTrackingService : Service(), LocationListener {
         recordTripLocation(location)
         val lastMovingAt = prefs.getLong(KEY_BUSINESS_LAST_MOVING_AT, prefs.getLong(KEY_STARTED_AT, now))
         if (!moving && !confirmedMoving && now - lastMovingAt >= BUSINESS_STOP_AFTER_IDLE_MS) {
-            saveAutomaticBusinessTrip(prefs)
+            saveAutomaticBusinessTrip(prefs, this)
             movementStreak = 0
         }
     }
@@ -127,7 +128,13 @@ class RouteTrackingService : Service(), LocationListener {
     override fun onProviderEnabled(provider: String) = Unit
     override fun onProviderDisabled(provider: String) { prefs.edit().putString(KEY_GPS_ERROR, "GPS uitgeschakeld").apply() }
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onDestroy() { if (::manager.isInitialized) manager.removeUpdates(this); super.onDestroy() }
+    override fun onDestroy() {
+        if (::manager.isInitialized) manager.removeUpdates(this)
+        if (!prefs.getBoolean(KEY_RUNNING, false) && !prefs.getBoolean(KEY_WORKDAY_ACTIVE, false)) {
+            getSystemService(NotificationManager::class.java).cancel(TRACKING_NOTIFICATION_ID)
+        }
+        super.onDestroy()
+    }
 
     private var movementStreak = 0
     private var lastNotificationKm = -1f
