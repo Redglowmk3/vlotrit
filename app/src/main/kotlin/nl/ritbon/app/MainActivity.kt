@@ -3437,8 +3437,6 @@ private fun handleBluetoothConnectionSnapshot(context: Context, connectedAddress
     }.getOrDefault(emptySet())
     val newConnections = matched - previous
     prefs.edit().putString("bluetooth_connected_mapped_addresses", JSONArray(matched.toList()).toString()).apply()
-    if (prefs.getString("bluetooth_manual_suppressed_address", "").orEmpty() !in matched)
-        prefs.edit().remove("bluetooth_manual_suppressed_address").apply()
     val reconnectOrStartup = matched.filter { address ->
         !prefs.getBoolean(KEY_RUNNING, false) && prefs.getString("bluetooth_manual_suppressed_address", "") != address
     }
@@ -3518,14 +3516,21 @@ private class BluetoothVehicleMonitor(private val activity: ComponentActivity) {
 class BluetoothVehicleReceiver : BroadcastReceiver() {
     @Suppress("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED) return
+        val action = intent.action
+        if (action !in setOf(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED, android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED)) return
         val connected = runCatching {
             val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE, android.bluetooth.BluetoothDevice::class.java)
             else @Suppress("DEPRECATION") intent.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE) as? android.bluetooth.BluetoothDevice
             device?.address
         }.getOrNull()
-        if (!connected.isNullOrBlank()) {
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (connected.isNullOrBlank()) return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (action == android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED) {
+            if (prefs.getString("bluetooth_manual_suppressed_address", "") == connected)
+                prefs.edit().remove("bluetooth_manual_suppressed_address").apply()
+            if (prefs.getBoolean("bluetooth_auto_trip", false) && prefs.getString("bluetooth_auto_trip_address", "") == connected && prefs.getLong("bluetooth_disconnect_since", 0L) == 0L)
+                prefs.edit().putLong("bluetooth_disconnect_since", System.currentTimeMillis()).apply()
+        } else {
             if (prefs.getString("bluetooth_manual_suppressed_address", "") == connected)
                 prefs.edit().remove("bluetooth_manual_suppressed_address").apply()
             connectBluetoothVehicle(context, connected)
