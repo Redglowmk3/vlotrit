@@ -483,10 +483,17 @@ private fun lookupRdwVehicle(licensePlate: String): RdwVehicleData {
 }
 
 class MainActivity : ComponentActivity() {
+    private var bluetoothMonitor: BluetoothVehicleMonitor? = null
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { RitbonApp() } }
     override fun onResume() {
         super.onResume()
-        discoverConnectedBluetoothVehicles(this)
+        bluetoothMonitor?.stop()
+        bluetoothMonitor = BluetoothVehicleMonitor(this).also { it.start() }
+    }
+    override fun onPause() {
+        bluetoothMonitor?.stop()
+        bluetoothMonitor = null
+        super.onPause()
     }
 }
 
@@ -700,6 +707,15 @@ private fun RitbonApp() {
             gpsError = prefs.getString(KEY_GPS_ERROR, "").orEmpty()
             val refreshedProfiles = readVehicleProfiles(prefs)
             if (refreshedProfiles != profiles) profiles = refreshedProfiles
+            val preferenceVehicleId = prefs.getString(KEY_SELECTED_VEHICLE, selectedVehicleId).orEmpty()
+            val preferenceVehicle = refreshedProfiles.firstOrNull { it.id == preferenceVehicleId }
+            if (preferenceVehicle != null && preferenceVehicleId != selectedVehicleId) {
+                selectedVehicleId = preferenceVehicleId
+                consumption = preferenceVehicle.consumption.formatInput(); price = preferenceVehicle.price.formatPrice()
+                electricConsumption = preferenceVehicle.consumption.formatInput(); electricPrice = preferenceVehicle.price.formatPrice()
+                startOdo = prefs.getFloat("last_odo_${preferenceVehicle.id}", preferenceVehicle.lastOdometer).formatInput()
+                selectedTab = if (preferenceVehicle.electric) 1 else 0
+            }
             delay(1000)
         }
     }
@@ -770,6 +786,10 @@ private fun RitbonApp() {
             val tripPrice = prefs.getFloat(KEY_ACTIVE_PRICE, prefs.getFloat(if (tripIsElectric) KEY_ELECTRIC_PRICE else KEY_PRICE, if (tripIsElectric) 0.30f else 2.092f))
             endOdo = start + km
             val stoppedAt = System.currentTimeMillis()
+            if (prefs.getBoolean("bluetooth_auto_trip", false)) {
+                val activeBluetoothAddress = prefs.getString("bluetooth_auto_trip_address", "").orEmpty()
+                if (activeBluetoothAddress.isNotBlank()) prefs.edit().putString("bluetooth_manual_suppressed_address", activeBluetoothAddress).apply()
+            }
             val savedRoute = prefs.getString(KEY_ROUTE, "").orEmpty()
             val endpoints = routeEndpoints(savedRoute)
             val record = TripRecord(stoppedAt, tripName, start, endOdo, km, tripConsumption,
@@ -788,7 +808,7 @@ private fun RitbonApp() {
                     startLocation = startAddress.ifBlank { trip.startLocation }, endLocation = endAddress.ifBlank { trip.endLocation }) else trip }
                 history = enriched; writeHistory(prefs, enriched)
             }
-            prefs.edit().putBoolean(KEY_RUNNING, false).putBoolean(KEY_TRACKING_ENABLED, false).putFloat(KEY_TRACKED_KM, km).putFloat(KEY_END_ODO, endOdo)
+            prefs.edit().putBoolean("bluetooth_auto_trip", false).putBoolean(KEY_RUNNING, false).putBoolean(KEY_TRACKING_ENABLED, false).putFloat(KEY_TRACKED_KM, km).putFloat(KEY_END_ODO, endOdo)
                 .putFloat(KEY_LAST_ODO, endOdo).putFloat(if (tripIsElectric) KEY_ELECTRIC_CONSUMPTION else KEY_CONSUMPTION, tripConsumption)
                 .putFloat(if (tripIsElectric) KEY_ELECTRIC_PRICE else KEY_PRICE, tripPrice).putString(KEY_NAME, tripName)
                 .putLong(KEY_STOPPED_AT, stoppedAt).apply()
@@ -2164,7 +2184,7 @@ private fun SettingsTab(
                 SettingToggle("Wissel automatisch van voertuig", "Wanneer de gekoppelde auto verbindt, wordt dit voertuig geselecteerd.", bluetoothAutoVehicle, {
                     bluetoothAutoVehicle = it; prefs.edit().putBoolean("setting_bluetooth_auto_vehicle", it).apply()
                 })
-                SettingToggle("Rit starten bij verbinden", "Probeert automatisch GPS-registratie te starten zodra de auto verbindt. Android kan automatisch starten op de achtergrond beperken.", bluetoothAutoStart, {
+                SettingToggle("Rit starten bij verbinden", "Controleert tijdens gebruik op de autoverbinding, start een rit bij verbinden en stopt na 2 minuten zonder verbinding. Na handmatig stoppen start hij pas weer na verbreken en opnieuw verbinden.", bluetoothAutoStart, {
                     bluetoothAutoStart = it; prefs.edit().putBoolean("setting_bluetooth_auto_start", it).apply()
                 })
                 SettingToggle("Meldingen bij nieuwe updates", "Stuur één melding als er een nieuwe VLOTRIT-release op GitHub staat.", updateNotifications, {
@@ -2231,7 +2251,7 @@ private fun HelpTab() {
         HelpSection("Ritten en bonnen", "In Ritten vind je je opgeslagen ritten. Zoek op omschrijving, filter op type of datum en bekijk totalen. Selecteer één of meer ritten om ze te verwijderen. Vul voor de rittenregistratie adressen, werkelijke tellerstanden, kenteken en zakelijke gegevens aan en exporteer een CSV met beschikbare GPX-routes. Controleer de export zelf voordat je die gebruikt voor je administratie.")
         HelpSection("Planner", "Vul een vertrekpunt en bestemming in of kies een opgeslagen favoriet bij Beginlocatie of Eindlocatie. Een opgeslagen routefavoriet kan ook in één keer worden gekozen. Je kunt tussenstops toevoegen of retour plannen en de routeafstand en kosten bekijken. Brandstof of EV, verbruik, energieprijs en afschrijving zijn aanpasbaar.")
         HelpSection("Zakelijke werkdag", "Start een werkdag om ritten automatisch te laten registreren wanneer VLOTRIT beweging detecteert. Laat de ritmelding actief zodat Android de locatievolging op de achtergrond kan uitvoeren. Stop de werkdag om de automatische registratie te beëindigen; de ritten staan daarna in Ritten.")
-        HelpSection("Voertuigen, kilometerstand en Bluetooth", "Beheer voertuigen, kentekens, brandstofsoort, gemiddeld verbruik, prijzen, afschrijving en de kilometerstand in Voertuigen. Met Reset naar RDW-gegevens kun je bekende voertuiggegevens opnieuw ophalen; controleer de gegevens en pas je eigen verbruik of prijs daarna zo nodig aan. Koppel in Instellingen meerdere Bluetooth-apparaten aan voertuigen. Als automatische voertuigkeuze is ingeschakeld, selecteert VLOTRIT een gekoppeld voertuig zodra het apparaat verbindt. Automatisch starten kan door Android op de achtergrond worden beperkt.")
+        HelpSection("Voertuigen, kilometerstand en Bluetooth", "Beheer voertuigen, kentekens, brandstofsoort, gemiddeld verbruik, prijzen, afschrijving en de kilometerstand in Voertuigen. Met Reset naar RDW-gegevens kun je bekende voertuiggegevens opnieuw ophalen; controleer de gegevens en pas je eigen verbruik of prijs daarna zo nodig aan. Koppel in Instellingen meerdere Bluetooth-apparaten aan voertuigen en sla de koppelingen op. Als automatisch starten aanstaat, controleert VLOTRIT tijdens gebruik de verbinding, start bij verbinden en stopt na twee minuten zonder verbinding. Na handmatig stoppen start de rit pas weer nadat Bluetooth is verbroken en opnieuw verbonden. Android kan automatisch starten op de achtergrond beperken.")
         HelpSection("Inzicht, laden en stations", "Inzicht vat je ritten en gemiddelde verbruik samen. Laadbeurten bewaart je laadgeschiedenis. Stations toont tankstations en laadpunten in de buurt; beschikbaarheid en prijsinformatie kunnen per locatie verschillen.")
         HelpSection("Instellingen en taal", "Pas thema, taal, geluiden en meldingen aan. Een taalkeuze wordt direct toegepast en blijft bewaard voor de volgende keer dat je VLOTRIT opent. Communitymededelingen worden opgehaald uit het VLOTRIT announcement.json-bestand op GitHub; meldingen zijn afhankelijk van internetverbinding en Android-meldingsrechten.")
         HelpSection("Contact", "Mail vragen en feedback naar Redglowmk3@gmail.com of open de VLOTRIT Discord-community via het Contact- of Info-tabblad.")
@@ -2815,11 +2835,11 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
                     }
                 }
             }
-            OutlinedTextField(origin, { origin = it; result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Beginlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
-            if (favorites.isNotEmpty()) Box(Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { originFavoriteMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Kies favoriete beginlocatie") }
+            Box(Modifier.fillMaxWidth()) {
+                OutlinedTextField(origin, { origin = it; result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Beginlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp),
+                    trailingIcon = { if (favorites.isNotEmpty()) TextButton(onClick = { originFavoriteMenu = true }) { Text("▼") } })
                 DropdownMenu(expanded = originFavoriteMenu, onDismissRequest = { originFavoriteMenu = false }) {
-                    favorites.distinctBy { it.origin.trim().lowercase(Locale.ROOT) }.forEach { fav -> DropdownMenuItem(text = { Text("${fav.origin} · ${fav.name}") }, onClick = { origin = fav.origin; result = null; originFavoriteMenu = false }) }
+                    favorites.distinctBy { it.origin.trim().lowercase(Locale.ROOT) }.forEach { fav -> DropdownMenuItem(text = { Column { Text(fav.origin); Text(fav.name, color = Muted, fontSize = 11.sp) } }, onClick = { origin = fav.origin; result = null; originFavoriteMenu = false }) }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2850,11 +2870,11 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
                 }
             }
             TextButton(onClick = { viaPoints = viaPoints + ""; result = null }, enabled = viaPoints.size < 6) { Text("+ Tussenstop toevoegen", color = Forest) }
-            OutlinedTextField(destination, { destination = it; result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Eindlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
-            if (favorites.isNotEmpty()) Box(Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { destinationFavoriteMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Kies favoriete eindbestemming") }
+            Box(Modifier.fillMaxWidth()) {
+                OutlinedTextField(destination, { destination = it; result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Eindlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp),
+                    trailingIcon = { if (favorites.isNotEmpty()) TextButton(onClick = { destinationFavoriteMenu = true }) { Text("▼") } })
                 DropdownMenu(expanded = destinationFavoriteMenu, onDismissRequest = { destinationFavoriteMenu = false }) {
-                    favorites.distinctBy { it.destination.trim().lowercase(Locale.ROOT) }.forEach { fav -> DropdownMenuItem(text = { Text("${fav.destination} · ${fav.name}") }, onClick = { destination = fav.destination; result = null; destinationFavoriteMenu = false }) }
+                    favorites.distinctBy { it.destination.trim().lowercase(Locale.ROOT) }.forEach { fav -> DropdownMenuItem(text = { Column { Text(fav.destination); Text(fav.name, color = Muted, fontSize = 11.sp) } }, onClick = { destination = fav.destination; result = null; destinationFavoriteMenu = false }) }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3360,12 +3380,15 @@ private fun writeBluetoothVehicleMappings(prefs: android.content.SharedPreferenc
 private fun connectBluetoothVehicle(context: Context, address: String) {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     if (!prefs.getBoolean("setting_bluetooth_auto_vehicle", false) && !prefs.getBoolean("setting_bluetooth_auto_start", false)) return
+    if (prefs.getString("bluetooth_manual_suppressed_address", "") == address) return
     val vehicleId = readBluetoothVehicleMappings(prefs)[address] ?: return
     val profile = readVehicleProfiles(prefs).firstOrNull { it.id == vehicleId } ?: return
-    prefs.edit().putString(KEY_SELECTED_VEHICLE, profile.id).putFloat("last_odo_${profile.id}", prefs.getFloat("last_odo_${profile.id}", profile.lastOdometer)).apply()
+    if (!prefs.getBoolean(KEY_RUNNING, false) || prefs.getString(KEY_ACTIVE_VEHICLE_ID, "") == profile.id)
+        prefs.edit().putString(KEY_SELECTED_VEHICLE, profile.id).putFloat("last_odo_${profile.id}", prefs.getFloat("last_odo_${profile.id}", profile.lastOdometer)).apply()
     if (prefs.getBoolean("setting_bluetooth_auto_start", false) && !prefs.getBoolean(KEY_RUNNING, false) && !prefs.getBoolean(KEY_WORKDAY_ACTIVE, false)) {
         runCatching {
             startTrip(context, prefs, prefs.getFloat("last_odo_${profile.id}", profile.lastOdometer).formatInput(), profile.consumption.formatInput(), profile.price.formatPrice(), "Bluetoothrit · ${profile.name}", profile.electric, profile, trackingEnabled = true, notificationEnabled = true)
+            prefs.edit().putBoolean("bluetooth_auto_trip", true).putString("bluetooth_auto_trip_address", address).remove("bluetooth_disconnect_since").apply()
         }.onFailure {
             prefs.edit().putBoolean(KEY_RUNNING, false).putBoolean(KEY_TRACKING_ENABLED, false)
                 .putString("bluetooth_start_status", "Android blokkeerde automatisch starten. Open VLOTRIT en tik op Start rit.").apply()
@@ -3374,25 +3397,121 @@ private fun connectBluetoothVehicle(context: Context, address: String) {
     }
 }
 
-@Suppress("MissingPermission")
-private fun discoverConnectedBluetoothVehicles(activity: ComponentActivity) {
-    if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(activity, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
-    val adapter = runCatching { (activity.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter }.getOrNull() ?: return
-    val profiles = buildList {
-        add(android.bluetooth.BluetoothProfile.A2DP)
-        add(android.bluetooth.BluetoothProfile.HEADSET)
-        if (Build.VERSION.SDK_INT >= 33) add(android.bluetooth.BluetoothProfile.LE_AUDIO)
+private fun finishBluetoothTrip(context: Context, prefs: android.content.SharedPreferences) {
+    if (!prefs.getBoolean(KEY_RUNNING, false) || !prefs.getBoolean("bluetooth_auto_trip", false)) return
+    val stoppedAt = System.currentTimeMillis()
+    val startKm = prefs.getFloat(KEY_START_ODO, prefs.getFloat(KEY_LAST_ODO, 0f))
+    val km = prefs.getFloat(KEY_TRACKED_KM, 0f).coerceAtLeast(0f)
+    val endKm = startKm + km
+    val electric = prefs.getBoolean(KEY_TRIP_ELECTRIC, false)
+    val route = prefs.getString(KEY_ROUTE, "").orEmpty()
+    val endpoints = routeEndpoints(route)
+    val fuelType = fuelTypeLabel(prefs.getString(KEY_ACTIVE_FUEL_TYPE, if (electric) "EV" else "E10").orEmpty())
+    val record = TripRecord(
+        stoppedAt, prefs.getString(KEY_NAME, "Bluetoothrit").orEmpty(), startKm, endKm, km,
+        prefs.getFloat(KEY_ACTIVE_CONSUMPTION, if (electric) 18f else 11f),
+        prefs.getFloat(KEY_ACTIVE_PRICE, if (electric) 0.30f else 2.092f),
+        if (fuelType == "E10") prefs.getLong(KEY_PRICE_UPDATED_AT, 0L) else 0L,
+        prefs.getLong(KEY_STARTED_AT, stoppedAt), stoppedAt, route, electric,
+        endpoints.first?.let(::coordinateLabel).orEmpty(), endpoints.second?.let(::coordinateLabel).orEmpty(),
+        prefs.getBoolean(KEY_ACTIVE_DEPRECIATION, false), prefs.getFloat(KEY_ACTIVE_DEPRECIATION_RATE, 0.15f),
+        prefs.getString(KEY_ACTIVE_VEHICLE_ID, "").orEmpty(), prefs.getString(KEY_ACTIVE_VEHICLE_NAME, "").orEmpty(), fuelType,
+        vehiclePlate = prefs.getString(KEY_ACTIVE_VEHICLE_PLATE, "").orEmpty()
+    )
+    writeHistory(prefs, listOf(record) + readHistory(prefs))
+    persistVehicleOdometer(prefs, record.vehicleId, endKm)
+    prefs.edit().putBoolean(KEY_RUNNING, false).putBoolean(KEY_TRACKING_ENABLED, false).putBoolean("bluetooth_auto_trip", false)
+        .remove("bluetooth_disconnect_since").putFloat(KEY_END_ODO, endKm).putFloat(KEY_LAST_ODO, endKm).putLong(KEY_STOPPED_AT, stoppedAt).apply()
+    context.stopService(Intent(context, RouteTrackingService::class.java))
+    cancelLongTripReminder(context, prefs)
+    context.getSystemService(NotificationManager::class.java).cancel(TRACKING_NOTIFICATION_ID)
+}
+
+private fun handleBluetoothConnectionSnapshot(context: Context, connectedAddresses: Set<String>) {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val mappings = readBluetoothVehicleMappings(prefs)
+    val matched = connectedAddresses.intersect(mappings.keys)
+    val previous = runCatching {
+        val json = JSONArray(prefs.getString("bluetooth_connected_mapped_addresses", "[]") ?: "[]")
+        (0 until json.length()).map { json.optString(it) }.toSet()
+    }.getOrDefault(emptySet())
+    val newConnections = matched - previous
+    prefs.edit().putString("bluetooth_connected_mapped_addresses", JSONArray(matched.toList()).toString()).apply()
+    if (prefs.getString("bluetooth_manual_suppressed_address", "").orEmpty() !in matched)
+        prefs.edit().remove("bluetooth_manual_suppressed_address").apply()
+    val reconnectOrStartup = matched.filter { address ->
+        !prefs.getBoolean(KEY_RUNNING, false) && prefs.getString("bluetooth_manual_suppressed_address", "") != address
     }
-    profiles.forEach { profileId ->
-        runCatching {
-            adapter.getProfileProxy(activity, object : android.bluetooth.BluetoothProfile.ServiceListener {
-                override fun onServiceConnected(profile: Int, proxy: android.bluetooth.BluetoothProfile) {
-                    runCatching { proxy.connectedDevices.forEach { connectBluetoothVehicle(activity, it.address) } }
-                    runCatching { adapter.closeProfileProxy(profile, proxy) }
-                }
-                override fun onServiceDisconnected(profile: Int) = Unit
-            }, profileId)
+    (newConnections + reconnectOrStartup).distinct().forEach { connectBluetoothVehicle(context, it) }
+
+    if (prefs.getBoolean("bluetooth_auto_trip", false) && prefs.getBoolean(KEY_RUNNING, false)) {
+        val tripAddress = prefs.getString("bluetooth_auto_trip_address", "").orEmpty()
+        if (tripAddress.isNotBlank() && tripAddress in connectedAddresses) {
+            prefs.edit().remove("bluetooth_disconnect_since").apply()
+        } else {
+            val now = System.currentTimeMillis()
+            val disconnectedAt = prefs.getLong("bluetooth_disconnect_since", 0L).let { if (it == 0L) now else it }
+            prefs.edit().putLong("bluetooth_disconnect_since", disconnectedAt).apply()
+            if (now - disconnectedAt >= 2 * 60 * 1000L) finishBluetoothTrip(context, prefs)
         }
+    } else prefs.edit().remove("bluetooth_disconnect_since").apply()
+}
+
+private class BluetoothVehicleMonitor(private val activity: ComponentActivity) {
+    private val handler = Handler(Looper.getMainLooper())
+    private var running = false
+    private var round = 0
+    private var scheduledPoll: Runnable? = null
+
+    fun start() {
+        if (running) return
+        running = true
+        poll()
+    }
+
+    fun stop() {
+        running = false
+        scheduledPoll?.let(handler::removeCallbacks)
+        scheduledPoll = null
+    }
+
+    @Suppress("MissingPermission")
+    private fun poll() {
+        if (!running) return
+        if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(activity, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            scheduleNext(); return
+        }
+        val adapter = runCatching { (activity.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter }.getOrNull()
+        if (adapter == null) { scheduleNext(); return }
+        val thisRound = ++round
+        val ids = buildList {
+            add(android.bluetooth.BluetoothProfile.A2DP)
+            add(android.bluetooth.BluetoothProfile.HEADSET)
+            if (Build.VERSION.SDK_INT >= 33) add(android.bluetooth.BluetoothProfile.LE_AUDIO)
+        }
+        val found = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        ids.forEach { profileId ->
+            runCatching {
+                adapter.getProfileProxy(activity, object : android.bluetooth.BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(profile: Int, proxy: android.bluetooth.BluetoothProfile) {
+                        if (!running || round != thisRound) { runCatching { adapter.closeProfileProxy(profile, proxy) }; return }
+                        runCatching { proxy.connectedDevices.forEach { found.add(it.address) } }
+                        runCatching { adapter.closeProfileProxy(profile, proxy) }
+                    }
+                    override fun onServiceDisconnected(profile: Int) = Unit
+                }, profileId)
+            }
+        }
+        handler.postDelayed({
+            if (!running || round != thisRound) return@postDelayed
+            handleBluetoothConnectionSnapshot(activity, found.toSet())
+            scheduleNext()
+        }, 2200L)
+    }
+
+    private fun scheduleNext() {
+        if (!running) return
+        scheduledPoll = Runnable { poll() }.also { handler.postDelayed(it, 3000L) }
     }
 }
 
@@ -3405,7 +3524,12 @@ class BluetoothVehicleReceiver : BroadcastReceiver() {
             else @Suppress("DEPRECATION") intent.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE) as? android.bluetooth.BluetoothDevice
             device?.address
         }.getOrNull()
-        if (!connected.isNullOrBlank()) connectBluetoothVehicle(context, connected)
+        if (!connected.isNullOrBlank()) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (prefs.getString("bluetooth_manual_suppressed_address", "") == connected)
+                prefs.edit().remove("bluetooth_manual_suppressed_address").apply()
+            connectBluetoothVehicle(context, connected)
+        }
     }
 }
 
