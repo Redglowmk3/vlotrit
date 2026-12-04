@@ -2142,15 +2142,24 @@ private fun SettingsTab(
                             DropdownMenu(expanded = vehicleMenu, onDismissRequest = { vehicleMenu = false }) {
                                 profiles.forEach { profile -> DropdownMenuItem(text = { Text(profile.name) }, onClick = {
                                     bluetoothMappings = bluetoothMappings.toMutableMap().also { it[address] = profile.id }
-                                    writeBluetoothVehicleMappings(prefs, bluetoothMappings); vehicleMenu = false
+                                    bluetoothStatus = "Koppeling nog niet opgeslagen. Tik op Koppelingen opslaan."
+                                    vehicleMenu = false
                                 }) }
                                 if (bluetoothMappings.containsKey(address)) DropdownMenuItem(text = { Text("Ontkoppelen") }, onClick = {
                                     bluetoothMappings = bluetoothMappings.toMutableMap().also { it.remove(address) }
-                                    writeBluetoothVehicleMappings(prefs, bluetoothMappings); vehicleMenu = false
+                                    bluetoothStatus = "Ontkoppeling nog niet opgeslagen. Tik op Koppelingen opslaan."
+                                    vehicleMenu = false
                                 })
                             }
                         }
                     }
+                }
+                val bluetoothHasUnsavedChanges = bluetoothMappings != readBluetoothVehicleMappings(prefs)
+                Button(onClick = {
+                    writeBluetoothVehicleMappings(prefs, bluetoothMappings)
+                    bluetoothStatus = "Bluetooth-koppelingen opgeslagen."
+                }, enabled = bluetoothHasUnsavedChanges, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (bluetoothHasUnsavedChanges) "Koppelingen opslaan" else "Koppelingen opgeslagen")
                 }
                 SettingToggle("Wissel automatisch van voertuig", "Wanneer de gekoppelde auto verbindt, wordt dit voertuig geselecteerd.", bluetoothAutoVehicle, {
                     bluetoothAutoVehicle = it; prefs.edit().putBoolean("setting_bluetooth_auto_vehicle", it).apply()
