@@ -2837,8 +2837,9 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             }
             Box(Modifier.fillMaxWidth()) {
                 OutlinedTextField(origin, { origin = it; result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Beginlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp),
-                    trailingIcon = { if (favorites.isNotEmpty()) TextButton(onClick = { originFavoriteMenu = true }) { Text("▼") } })
+                    trailingIcon = { TextButton(onClick = { originFavoriteMenu = true }) { Text("▼", fontSize = 18.sp, fontWeight = FontWeight.Bold) } })
                 DropdownMenu(expanded = originFavoriteMenu, onDismissRequest = { originFavoriteMenu = false }) {
+                    if (favorites.isEmpty()) DropdownMenuItem(text = { Text("Sla eerst een route op als favoriet") }, onClick = {}, enabled = false)
                     favorites.distinctBy { it.origin.trim().lowercase(Locale.ROOT) }.forEach { fav -> DropdownMenuItem(text = { Column { Text(fav.origin); Text(fav.name, color = Muted, fontSize = 11.sp) } }, onClick = { origin = fav.origin; result = null; originFavoriteMenu = false }) }
                 }
             }
@@ -2872,8 +2873,9 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             TextButton(onClick = { viaPoints = viaPoints + ""; result = null }, enabled = viaPoints.size < 6) { Text("+ Tussenstop toevoegen", color = Forest) }
             Box(Modifier.fillMaxWidth()) {
                 OutlinedTextField(destination, { destination = it; result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Eindlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp),
-                    trailingIcon = { if (favorites.isNotEmpty()) TextButton(onClick = { destinationFavoriteMenu = true }) { Text("▼") } })
+                    trailingIcon = { TextButton(onClick = { destinationFavoriteMenu = true }) { Text("▼", fontSize = 18.sp, fontWeight = FontWeight.Bold) } })
                 DropdownMenu(expanded = destinationFavoriteMenu, onDismissRequest = { destinationFavoriteMenu = false }) {
+                    if (favorites.isEmpty()) DropdownMenuItem(text = { Text("Sla eerst een route op als favoriet") }, onClick = {}, enabled = false)
                     favorites.distinctBy { it.destination.trim().lowercase(Locale.ROOT) }.forEach { fav -> DropdownMenuItem(text = { Column { Text(fav.destination); Text(fav.name, color = Muted, fontSize = 11.sp) } }, onClick = { destination = fav.destination; result = null; destinationFavoriteMenu = false }) }
                 }
             }
