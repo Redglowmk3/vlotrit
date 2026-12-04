@@ -17,9 +17,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -485,6 +484,10 @@ private fun lookupRdwVehicle(licensePlate: String): RdwVehicleData {
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { RitbonApp() } }
+    override fun onResume() {
+        super.onResume()
+        discoverConnectedBluetoothVehicles(this)
+    }
 }
 
 @Composable
@@ -631,24 +634,11 @@ private fun RitbonApp() {
     }
     fun saveVehicleProfile(profile: VehicleProfile) {
         // Save user-entered settings as authoritative; do not overwrite them with an automatic RDW lookup.
-        profiles = profiles.filterNot { it.id == profile.id } + profile.copy(lastOdometer = prefs.getFloat("last_odo_${profile.id}", profile.lastOdometer))
+        prefs.edit().putFloat("last_odo_${profile.id}", profile.lastOdometer).apply()
+        profiles = profiles.filterNot { it.id == profile.id } + profile
         val savedProfile = profiles.first { it.id == profile.id }
         writeVehicleProfiles(prefs, profiles)
         selectVehicle(savedProfile, navigateToTripTab = selectedTab !in 7..15)
-        if (savedProfile.licensePlate.isNotBlank()) coroutineScope.launch {
-            try {
-                val rdw = withContext(Dispatchers.IO) { lookupRdwVehicle(savedProfile.licensePlate) }
-                val updated = savedProfile.copy(
-                    name = if (savedProfile.name == "Mijn auto" && rdw.makeModel.isNotBlank()) rdw.makeModel else savedProfile.name,
-                    fuelType = if (rdw.electric) "EV" else savedProfile.fuelType,
-                    price = if (rdw.electric && !savedProfile.electric) 0.30f else savedProfile.price
-                )
-                profiles = profiles.map { if (it.id == updated.id) updated else it }
-                writeVehicleProfiles(prefs, profiles)
-                if (selectedVehicleId == updated.id) selectVehicle(updated, navigateToTripTab = selectedTab !in 7..15)
-                info = "RDW-gegevens opgehaald. Je eigen verbruik en prijs zijn behouden."
-            } catch (e: Exception) { info = e.message ?: "RDW-gegevens konden niet worden opgehaald." }
-        }
     }
     fun deleteVehicleProfile(profile: VehicleProfile) {
         if (profiles.size <= 1) return
@@ -668,6 +658,9 @@ private fun RitbonApp() {
             .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
             .build()
         androidx.work.WorkManager.getInstance(context).enqueueUniquePeriodicWork("vlotrit_community_announcement_poll", androidx.work.ExistingPeriodicWorkPolicy.UPDATE, announcementRequest)
+        val announcementCheck = androidx.work.OneTimeWorkRequestBuilder<CommunityAnnouncementWorker>()
+            .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()).build()
+        androidx.work.WorkManager.getInstance(context).enqueueUniqueWork("vlotrit_community_announcement_check_now", androidx.work.ExistingWorkPolicy.REPLACE, announcementCheck)
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         val ok = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
@@ -1047,7 +1040,7 @@ private fun RitbonApp() {
             } else if (selectedTab == 10) {
                 SettingsTab(themeMode, soundEffects, shakeToSelect, timeGreetings, trackingNotification, consumptionFormat, appLanguage, arrivalFanfare, communityAnnouncements, profiles, selectedVehicle.id,
                     onThemeChange = { themeMode = it; prefs.edit().putString("setting_theme", it).apply() },
-                    onLanguageChange = { appLanguage = it; prefs.edit().putString("setting_language", it).apply() },
+                    onLanguageChange = { appLanguage = it; vlotritLanguage = it; prefs.edit().putString("setting_language", it).apply() },
                     onFanfareChange = { arrivalFanfare = it; prefs.edit().putBoolean("setting_arrival_fanfare", it).apply() },
                     onCommunityAnnouncementsChange = { communityAnnouncements = it; prefs.edit().putBoolean("setting_community_announcements", it).apply() },
                     onConsumptionFormatChange = { format ->
@@ -1453,12 +1446,17 @@ private fun VehicleSilhouette(modifier: Modifier = Modifier, headlightFlash: Boo
 
 @Composable
 private fun VehicleProfileEditorDialog(initial: VehicleProfile?, onDismiss: () -> Unit, consumptionFormat: String = "per100", onSave: (VehicleProfile) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var name by remember(initial?.id) { mutableStateOf(initial?.name.orEmpty()) }
     var fuelType by remember(initial?.id) { mutableStateOf(fuelTypeLabel(initial?.fuelType ?: "E10")) }
     var consumption by remember(initial?.id, consumptionFormat) { mutableStateOf(consumptionToInput(initial?.consumption ?: 11f, initial?.electric ?: false, consumptionFormat)) }
     var price by remember(initial?.id) { mutableStateOf((initial?.price ?: 2.092f).formatPrice()) }
     var depreciation by remember(initial?.id) { mutableStateOf((initial?.depreciationPerKm ?: 0.15f).formatPrice()) }
     var licensePlate by remember(initial?.id) { mutableStateOf(initial?.licensePlate.orEmpty()) }
+    var odometer by remember(initial?.id) { mutableStateOf((initial?.lastOdometer ?: 0f).formatInput()) }
+    var rdwStatus by remember { mutableStateOf("") }
+    var rdwLoading by remember { mutableStateOf(false) }
     var includeDepreciation by remember(initial?.id) { mutableStateOf(initial?.depreciationEnabled ?: false) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1473,7 +1471,26 @@ private fun VehicleProfileEditorDialog(initial: VehicleProfile?, onDismiss: () -
                 }
                 NumericField("Gemiddeld verbruik", consumption, { consumption = it }, consumptionUnit(fuelType == "EV", consumptionFormat), Modifier.fillMaxWidth(), true)
                 if (!fuelType.equals("EV", true)) Text("Invoer als ${if (consumptionFormat == "ratio") "1 op … km/L" else "liter per 100 km"} (aanpassen via Instellingen).", color = Muted, fontSize = 11.sp)
-                if (initial != null) Text("Laatst bekende kilometerstand: ${initial.lastOdometer.formatNl()} km", color = Muted, fontSize = 12.sp)
+                NumericField("Laatst bekende kilometerstand", odometer, { odometer = it }, "km", Modifier.fillMaxWidth(), true)
+                if (initial != null) {
+                    OutlinedButton(onClick = {
+                        if (licensePlate.isBlank()) rdwStatus = "Vul eerst het kenteken in."
+                        else {
+                            rdwLoading = true; rdwStatus = "RDW-gegevens ophalen…"
+                            scope.launch {
+                                try {
+                                    val data = withContext(Dispatchers.IO) { lookupRdwVehicle(licensePlate) }
+                                    if (data.makeModel.isNotBlank()) name = data.makeModel
+                                    fuelType = if (data.electric) "EV" else fuelType
+                                    if (data.consumption != null) consumption = consumptionToInput(data.consumption, data.electric, consumptionFormat)
+                                    rdwStatus = "Voertuiggegevens uit RDW overgenomen. Controleer verbruik en type."
+                                } catch (e: Exception) { rdwStatus = e.message ?: "RDW-gegevens konden niet worden opgehaald." }
+                                finally { rdwLoading = false }
+                            }
+                        }
+                    }, enabled = !rdwLoading, modifier = Modifier.fillMaxWidth()) { Text(if (rdwLoading) "RDW ophalen…" else "Reset naar RDW-gegevens") }
+                    if (rdwStatus.isNotBlank()) Text(rdwStatus, color = Muted, fontSize = 11.sp)
+                }
                 NumericField("Prijs", price, { price = it }, if (fuelType == "EV") "€/kWh" else "€/L", Modifier.fillMaxWidth(), true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(includeDepreciation, { includeDepreciation = it })
@@ -1487,7 +1504,7 @@ private fun VehicleProfileEditorDialog(initial: VehicleProfile?, onDismiss: () -
             val parsedPrice = price.replace(',', '.').toFloatOrNull()
             if (name.isNotBlank() && parsed != null && parsed > 0 && parsedPrice != null && parsedPrice >= 0) onSave(VehicleProfile(
                 initial?.id ?: "vehicle-${System.currentTimeMillis()}", name.trim(), fuelType, parsed, parsedPrice,
-                depreciation.replace(',', '.').toFloatOrNull() ?: 0.15f, includeDepreciation, licensePlate.trim().uppercase(Locale.ROOT), initial?.lastOdometer ?: 0f
+                depreciation.replace(',', '.').toFloatOrNull() ?: 0.15f, includeDepreciation, licensePlate.trim().uppercase(Locale.ROOT), odometer.replace(',', '.').toFloatOrNull() ?: 0f
             ))
         }) { Text("Opslaan") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Annuleren") } }
@@ -2073,11 +2090,13 @@ private fun SettingsTab(
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     var bluetoothDevices by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
     var bluetoothStatus by remember { mutableStateOf("") }
-    var bluetoothAddress by remember { mutableStateOf(prefs.getString("setting_bluetooth_device", "") ?: "") }
-    var bluetoothVehicleId by remember { mutableStateOf(prefs.getString("setting_bluetooth_vehicle_id", selectedVehicleId) ?: selectedVehicleId) }
+    var bluetoothMappings by remember { mutableStateOf(readBluetoothVehicleMappings(prefs)) }
     var bluetoothAutoVehicle by remember { mutableStateOf(prefs.getBoolean("setting_bluetooth_auto_vehicle", false)) }
     var bluetoothAutoStart by remember { mutableStateOf(prefs.getBoolean("setting_bluetooth_auto_start", false)) }
     var updateNotifications by remember { mutableStateOf(prefs.getBoolean("setting_update_notifications", false)) }
+    val announcementPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        onCommunityAnnouncementsChange(granted)
+    }
     val bluetoothPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) loadBondedBluetoothDevices(context) { bluetoothDevices = it; bluetoothStatus = if (it.isEmpty()) "Geen gekoppelde apparaten gevonden." else "Kies het Bluetooth-apparaat van je auto." }
         else bluetoothStatus = "Bluetooth-toegang is nodig om een gekoppeld autoapparaat te kiezen."
@@ -2112,28 +2131,25 @@ private fun SettingsTab(
                         bluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
                     else loadBondedBluetoothDevices(context) { bluetoothDevices = it; bluetoothStatus = if (it.isEmpty()) "Geen gekoppelde apparaten gevonden." else "Gekoppelde apparaten bijgewerkt." }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Gekoppelde autoapparaten zoeken") }
-                if (bluetoothDevices.isNotEmpty()) {
-                    var deviceMenu by remember { mutableStateOf(false) }
-                    Box(Modifier.fillMaxWidth()) {
-                        OutlinedButton(onClick = { deviceMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text(bluetoothDevices.firstOrNull { it.first == bluetoothAddress }?.second ?: "Kies Bluetooth-apparaat")
+                bluetoothDevices.forEach { (address, deviceName) ->
+                    var vehicleMenu by remember(address) { mutableStateOf(false) }
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(deviceName, color = Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Box(Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = { vehicleMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text(profiles.firstOrNull { it.id == bluetoothMappings[address] }?.name ?: "Kies voertuig voor dit apparaat")
+                            }
+                            DropdownMenu(expanded = vehicleMenu, onDismissRequest = { vehicleMenu = false }) {
+                                profiles.forEach { profile -> DropdownMenuItem(text = { Text(profile.name) }, onClick = {
+                                    bluetoothMappings = bluetoothMappings.toMutableMap().also { it[address] = profile.id }
+                                    writeBluetoothVehicleMappings(prefs, bluetoothMappings); vehicleMenu = false
+                                }) }
+                                if (bluetoothMappings.containsKey(address)) DropdownMenuItem(text = { Text("Ontkoppelen") }, onClick = {
+                                    bluetoothMappings = bluetoothMappings.toMutableMap().also { it.remove(address) }
+                                    writeBluetoothVehicleMappings(prefs, bluetoothMappings); vehicleMenu = false
+                                })
+                            }
                         }
-                        DropdownMenu(expanded = deviceMenu, onDismissRequest = { deviceMenu = false }) {
-                            bluetoothDevices.forEach { (address, name) -> DropdownMenuItem(text = { Text(name) }, onClick = {
-                                bluetoothAddress = address; prefs.edit().putString("setting_bluetooth_device", address).apply(); deviceMenu = false
-                            }) }
-                        }
-                    }
-                }
-                var vehicleMenu by remember { mutableStateOf(false) }
-                Box(Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { vehicleMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Gekoppeld voertuig: ${profiles.firstOrNull { it.id == bluetoothVehicleId }?.name ?: "Kies voertuig"}")
-                    }
-                    DropdownMenu(expanded = vehicleMenu, onDismissRequest = { vehicleMenu = false }) {
-                        profiles.forEach { profile -> DropdownMenuItem(text = { Text(profile.name) }, onClick = {
-                            bluetoothVehicleId = profile.id; prefs.edit().putString("setting_bluetooth_vehicle_id", profile.id).apply(); vehicleMenu = false
-                        }) }
                     }
                 }
                 SettingToggle("Wissel automatisch van voertuig", "Wanneer de gekoppelde auto verbindt, wordt dit voertuig geselecteerd.", bluetoothAutoVehicle, {
@@ -2169,7 +2185,11 @@ private fun SettingsTab(
                 HorizontalDivider()
                 SettingToggle("Arrival fanfare", "Play a short fanfare when you end a trip.", arrivalFanfare, onFanfareChange)
                 HorizontalDivider()
-                SettingToggle("Community announcements", "Show each published VLOTRIT message once on this device.", communityAnnouncements, onCommunityAnnouncementsChange)
+                SettingToggle("Community announcements", "Show each published VLOTRIT message once on this device. Android notification permission is required.", communityAnnouncements, { enabled ->
+                    if (enabled && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                        announcementPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else onCommunityAnnouncementsChange(enabled)
+                })
                 HorizontalDivider()
                 SettingToggle("Standaard ritmelding", "Standaard voor nieuwe ritten. Je kunt de melding per rit nog aanpassen vóór je start.", trackingNotification, onTrackingNotificationChange)
             }
@@ -2200,11 +2220,12 @@ private fun HelpTab() {
         }
         HelpSection("Ritten registreren", "Kies bovenaan het juiste voertuig. Open Brandstof of EV, controleer het gemiddelde verbruik en de actuele prijs en tik op Start rit. Je kunt vóór de start GPS-tracking en de ritmelding aan- of uitzetten. Bij GPS-tracking vraagt Android om locatie- en meldingsrechten. Stop de rit om de afstand en kosten op te slaan en de bon te bekijken of te delen.")
         HelpSection("Ritten en bonnen", "In Ritten vind je je opgeslagen ritten. Zoek op omschrijving, filter op type of datum en bekijk totalen. Selecteer één of meer ritten om ze te verwijderen. Vul voor de rittenregistratie adressen, werkelijke tellerstanden, kenteken en zakelijke gegevens aan en exporteer een CSV met beschikbare GPX-routes. Controleer de export zelf voordat je die gebruikt voor je administratie.")
-        HelpSection("Planner", "Vul een vertrekpunt en bestemming in. Voeg zo nodig tussenpunten toe of kies retour. De planner toont de geschatte routeafstand en kosten. Je kunt brandstof of EV, verbruik, energieprijs en afschrijving aanpassen. Routekaartjes tonen de GPS-track uit de GPX-route; GPX-bestanden bevatten zelf geen straatnamen of achtergrondkaart.")
+        HelpSection("Planner", "Vul een vertrekpunt en bestemming in of kies een opgeslagen favoriet bij Beginlocatie of Eindlocatie. Een opgeslagen routefavoriet kan ook in één keer worden gekozen. Je kunt tussenstops toevoegen of retour plannen en de routeafstand en kosten bekijken. Brandstof of EV, verbruik, energieprijs en afschrijving zijn aanpasbaar.")
         HelpSection("Zakelijke werkdag", "Start een werkdag om ritten automatisch te laten registreren wanneer VLOTRIT beweging detecteert. Laat de ritmelding actief zodat Android de locatievolging op de achtergrond kan uitvoeren. Stop de werkdag om de automatische registratie te beëindigen; de ritten staan daarna in Ritten.")
-        HelpSection("Voertuigen en onderhoud", "Beheer voertuigen, kentekens, brandstofsoort, gemiddeld verbruik, prijzen en afschrijving in Voertuigen. Gebruik de voertuigkeuze bovenaan de andere onderdelen. In Onderhoud kun je per voertuig APK-, onderhouds- en bandenherinneringen beheren.")
+        HelpSection("Voertuigen, kilometerstand en Bluetooth", "Beheer voertuigen, kentekens, brandstofsoort, gemiddeld verbruik, prijzen, afschrijving en de kilometerstand in Voertuigen. Met Reset naar RDW-gegevens kun je bekende voertuiggegevens opnieuw ophalen; controleer de gegevens en pas je eigen verbruik of prijs daarna zo nodig aan. Koppel in Instellingen meerdere Bluetooth-apparaten aan voertuigen. Als automatische voertuigkeuze is ingeschakeld, selecteert VLOTRIT een gekoppeld voertuig zodra het apparaat verbindt. Automatisch starten kan door Android op de achtergrond worden beperkt.")
         HelpSection("Inzicht, laden en stations", "Inzicht vat je ritten en gemiddelde verbruik samen. Laadbeurten bewaart je laadgeschiedenis. Stations toont tankstations en laadpunten in de buurt; beschikbaarheid en prijsinformatie kunnen per locatie verschillen.")
-        HelpSection("Instellingen", "Pas in Instellingen het thema, geluiden en meldingsvoorkeuren aan.")
+        HelpSection("Instellingen en taal", "Pas thema, taal, geluiden en meldingen aan. Een taalkeuze wordt direct toegepast en blijft bewaard voor de volgende keer dat je VLOTRIT opent. Communitymededelingen worden opgehaald uit het VLOTRIT announcement.json-bestand op GitHub; meldingen zijn afhankelijk van internetverbinding en Android-meldingsrechten.")
+        HelpSection("Contact", "Mail vragen en feedback naar Redglowmk3@gmail.com of open de VLOTRIT Discord-community via het Contact- of Info-tabblad.")
         Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = BlueTint)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Er valt meer te ontdekken", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -2227,38 +2248,15 @@ private fun HelpSection(title: String, description: String) {
 
 @Composable
 private fun ContactTab(context: Context) {
-    var subject by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
         Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = CardSurface)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 Text("Vraag of feedback?", color = Ink, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                Text("Vul hieronder je onderwerp en bericht in. Je e-mailapp opent met de gegevens alvast ingevuld; je kunt het bericht daar nog aanpassen en zelf verzenden.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-                OutlinedTextField(value = subject, onValueChange = { subject = it; error = "" }, modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Onderwerp") }, singleLine = true)
-                OutlinedTextField(value = message, onValueChange = { message = it; error = "" }, modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Je vraag of feedback") }, minLines = 5, maxLines = 9)
-                if (error.isNotBlank()) Text(error, color = Color(0xFFB3261E), fontSize = 12.sp)
-                Button(onClick = {
-                    if (message.isBlank()) {
-                        error = "Vul eerst je vraag of feedback in."
-                    } else {
-                        val emailIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:Redglowmk3@gmail.com")).apply {
-                            putExtra(Intent.EXTRA_SUBJECT, subject.ifBlank { "VLOTRIT vraag of feedback" })
-                            putExtra(Intent.EXTRA_TEXT, message)
-                        }
-                        runCatching { context.startActivity(emailIntent) }
-                            .onFailure { error = "Er is geen e-mailapp ingesteld op dit apparaat." }
-                    }
-                }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Open e-mailapp")
+                Text("Mail je vraag of feedback naar ons.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+                OutlinedButton(onClick = { openExternal(context, "mailto:Redglowmk3@gmail.com") }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Redglowmk3@gmail.com")
                 }
-                Text("Je bericht wordt pas verstuurd nadat je dit bevestigt in je e-mailapp.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
             }
-        }
-        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = BlueTint)) {
-            Text("Liever rechtstreeks mailen? Redglowmk3@gmail.com", Modifier.padding(16.dp), color = Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         OutlinedButton(onClick = { openExternal(context, "https://discord.gg/Qaua4AfNtC") }, modifier = Modifier.fillMaxWidth()) { Text("Discord community · discord.gg/Qaua4AfNtC") }
     }
@@ -2679,32 +2677,16 @@ private fun openExternal(context: Context, value: String) {
 }
 
 private fun playEasterEggSound(horn: Boolean = false, fanfare: Boolean = false) {
-    val sampleRate = 22050
-    val durationMs = if (fanfare) 1250 else if (horn) 420 else 560
-    val samples = ShortArray(sampleRate * durationMs / 1000)
-    var phase = 0.0
-    samples.indices.forEach { index ->
-        val progress = index.toDouble() / samples.size
-        val time = index.toDouble() / sampleRate
-        val fanfareNotes = doubleArrayOf(523.25, 659.25, 783.99, 1046.5)
-        val frequency = if (fanfare) fanfareNotes[((time * 3.2).toInt()).coerceIn(0, fanfareNotes.lastIndex)] else if (horn) if (progress < .48) 520.0 else 660.0 else 82.0 + 155.0 * progress
-        phase += 2.0 * Math.PI * frequency / sampleRate
-        val envelope = minOf(1.0, progress * 18.0, (1.0 - progress) * 14.0).coerceAtLeast(0.0)
-        val pulse = if (horn) 1.0 else .52 + .48 * kotlin.math.abs(kotlin.math.sin(2.0 * Math.PI * 19.0 * time))
-        val wave = if (horn) kotlin.math.sin(phase) else kotlin.math.sin(phase) + (if (fanfare) .42 else .34) * kotlin.math.sin(phase * 2.0) + .16 * kotlin.math.sin(phase * 3.0)
-        samples[index] = (wave * pulse * envelope * 7500.0).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+    val generator = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 100) }.getOrNull() ?: return
+    val tone = if (horn) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP2
+    if (fanfare) {
+        val handler = Handler(Looper.getMainLooper())
+        listOf(0L, 220L, 440L, 720L).forEach { delayMs -> handler.postDelayed({ runCatching { generator.startTone(tone, 170) } }, delayMs) }
+        handler.postDelayed({ runCatching { generator.release() } }, 1050L)
+    } else {
+        runCatching { generator.startTone(tone, if (horn) 360 else 460) }
+        Handler(Looper.getMainLooper()).postDelayed({ runCatching { generator.release() } }, 650L)
     }
-    val track = runCatching {
-        AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(sampleRate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setBufferSizeInBytes(samples.size * 2)
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .build()
-    }.getOrNull() ?: return
-    if (track.write(samples, 0, samples.size) < 0) { track.release(); return }
-    track.play()
-    Handler(Looper.getMainLooper()).postDelayed({ runCatching { track.stop() }; track.release() }, durationMs.toLong() + 150L)
 }
 
 @Composable
@@ -2793,6 +2775,9 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
     var favorites by remember { mutableStateOf(readPlannerFavorites(prefs)) }
     var favoriteName by remember { mutableStateOf("") }
     var favoriteStatus by remember { mutableStateOf("") }
+    var routeFavoriteMenu by remember { mutableStateOf(false) }
+    var originFavoriteMenu by remember { mutableStateOf(false) }
+    var destinationFavoriteMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val currentLocationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
@@ -2811,7 +2796,23 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
     Card(shape = RoundedCornerShape(21.dp), colors = CardDefaults.cardColors(containerColor = CardSurface), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
         Column(Modifier.fillMaxWidth().padding(19.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Route plannen", color = Ink, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            if (favorites.isNotEmpty()) {
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { routeFavoriteMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Kies opgeslagen routefavoriet", maxLines = 1) }
+                    DropdownMenu(expanded = routeFavoriteMenu, onDismissRequest = { routeFavoriteMenu = false }) {
+                        favorites.forEach { fav -> DropdownMenuItem(text = { Column { Text(fav.name); Text("${fav.origin} → ${fav.destination}", color = Muted, fontSize = 11.sp) } }, onClick = {
+                            origin = fav.origin; destination = fav.destination; viaPoints = fav.via; roundTrip = fav.roundTrip; result = null; routeFavoriteMenu = false
+                        }) }
+                    }
+                }
+            }
             OutlinedTextField(origin, { origin = it; result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Beginlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
+            if (favorites.isNotEmpty()) Box(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { originFavoriteMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Kies favoriete beginlocatie") }
+                DropdownMenu(expanded = originFavoriteMenu, onDismissRequest = { originFavoriteMenu = false }) {
+                    favorites.distinctBy { it.origin.trim().lowercase(Locale.ROOT) }.forEach { fav -> DropdownMenuItem(text = { Text("${fav.origin} · ${fav.name}") }, onClick = { origin = fav.origin; result = null; originFavoriteMenu = false }) }
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     val hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -2841,6 +2842,12 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             }
             TextButton(onClick = { viaPoints = viaPoints + ""; result = null }, enabled = viaPoints.size < 6) { Text("+ Tussenstop toevoegen", color = Forest) }
             OutlinedTextField(destination, { destination = it; result = null }, modifier = Modifier.fillMaxWidth(), label = { Text("Eindlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
+            if (favorites.isNotEmpty()) Box(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { destinationFavoriteMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Kies favoriete eindbestemming") }
+                DropdownMenu(expanded = destinationFavoriteMenu, onDismissRequest = { destinationFavoriteMenu = false }) {
+                    favorites.distinctBy { it.destination.trim().lowercase(Locale.ROOT) }.forEach { fav -> DropdownMenuItem(text = { Text("${fav.destination} · ${fav.name}") }, onClick = { destination = fav.destination; result = null; destinationFavoriteMenu = false }) }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(checked = roundTrip, onCheckedChange = { roundTrip = it; result = null })
                 Text("Retour (terug naar beginlocatie)", color = Ink, fontSize = 13.sp)
@@ -3323,30 +3330,73 @@ private fun loadBondedBluetoothDevices(context: Context, onLoaded: (List<Pair<St
     onLoaded(paired)
 }
 
+private fun readBluetoothVehicleMappings(prefs: android.content.SharedPreferences): MutableMap<String, String> {
+    val result = linkedMapOf<String, String>()
+    runCatching {
+        val saved = JSONObject(prefs.getString("setting_bluetooth_vehicle_map", "{}") ?: "{}")
+        saved.keys().forEach { key -> result[key] = saved.optString(key) }
+    }
+    val oldAddress = prefs.getString("setting_bluetooth_device", "").orEmpty()
+    val oldVehicle = prefs.getString("setting_bluetooth_vehicle_id", "").orEmpty()
+    if (oldAddress.isNotBlank() && oldVehicle.isNotBlank()) result.putIfAbsent(oldAddress, oldVehicle)
+    return result
+}
+
+private fun writeBluetoothVehicleMappings(prefs: android.content.SharedPreferences, mappings: Map<String, String>) {
+    val json = JSONObject().apply { mappings.forEach { (address, vehicleId) -> if (vehicleId.isNotBlank()) put(address, vehicleId) } }
+    prefs.edit().putString("setting_bluetooth_vehicle_map", json.toString()).apply()
+}
+
+@Suppress("MissingPermission")
+private fun connectBluetoothVehicle(context: Context, address: String) {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    if (!prefs.getBoolean("setting_bluetooth_auto_vehicle", false) && !prefs.getBoolean("setting_bluetooth_auto_start", false)) return
+    val vehicleId = readBluetoothVehicleMappings(prefs)[address] ?: return
+    val profile = readVehicleProfiles(prefs).firstOrNull { it.id == vehicleId } ?: return
+    prefs.edit().putString(KEY_SELECTED_VEHICLE, profile.id).putFloat("last_odo_${profile.id}", prefs.getFloat("last_odo_${profile.id}", profile.lastOdometer)).apply()
+    if (prefs.getBoolean("setting_bluetooth_auto_start", false) && !prefs.getBoolean(KEY_RUNNING, false) && !prefs.getBoolean(KEY_WORKDAY_ACTIVE, false)) {
+        runCatching {
+            startTrip(context, prefs, prefs.getFloat("last_odo_${profile.id}", profile.lastOdometer).formatInput(), profile.consumption.formatInput(), profile.price.formatPrice(), "Bluetoothrit · ${profile.name}", profile.electric, profile, trackingEnabled = true, notificationEnabled = true)
+        }.onFailure {
+            prefs.edit().putBoolean(KEY_RUNNING, false).putBoolean(KEY_TRACKING_ENABLED, false)
+                .putString("bluetooth_start_status", "Android blokkeerde automatisch starten. Open VLOTRIT en tik op Start rit.").apply()
+            cancelLongTripReminder(context, prefs)
+        }
+    }
+}
+
+@Suppress("MissingPermission")
+private fun discoverConnectedBluetoothVehicles(activity: ComponentActivity) {
+    if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(activity, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return
+    val adapter = runCatching { (activity.getSystemService(Context.BLUETOOTH_SERVICE) as android.bluetooth.BluetoothManager).adapter }.getOrNull() ?: return
+    val profiles = buildList {
+        add(android.bluetooth.BluetoothProfile.A2DP)
+        add(android.bluetooth.BluetoothProfile.HEADSET)
+        if (Build.VERSION.SDK_INT >= 33) add(android.bluetooth.BluetoothProfile.LE_AUDIO)
+    }
+    profiles.forEach { profileId ->
+        runCatching {
+            adapter.getProfileProxy(activity, object : android.bluetooth.BluetoothProfile.ServiceListener {
+                override fun onServiceConnected(profile: Int, proxy: android.bluetooth.BluetoothProfile) {
+                    runCatching { proxy.connectedDevices.forEach { connectBluetoothVehicle(activity, it.address) } }
+                    runCatching { adapter.closeProfileProxy(profile, proxy) }
+                }
+                override fun onServiceDisconnected(profile: Int) = Unit
+            }, profileId)
+        }
+    }
+}
+
 class BluetoothVehicleReceiver : BroadcastReceiver() {
     @Suppress("MissingPermission")
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED) return
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("setting_bluetooth_auto_vehicle", false) && !prefs.getBoolean("setting_bluetooth_auto_start", false)) return
         val connected = runCatching {
             val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE, android.bluetooth.BluetoothDevice::class.java)
             else @Suppress("DEPRECATION") intent.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE) as? android.bluetooth.BluetoothDevice
             device?.address
         }.getOrNull()
-        val paired = prefs.getString("setting_bluetooth_device", "")
-        if (connected.isNullOrBlank() || connected != paired) return
-        val profile = readVehicleProfiles(prefs).firstOrNull { it.id == prefs.getString("setting_bluetooth_vehicle_id", "") } ?: return
-        prefs.edit().putString(KEY_SELECTED_VEHICLE, profile.id).putFloat("last_odo_${profile.id}", prefs.getFloat("last_odo_${profile.id}", profile.lastOdometer)).apply()
-        if (prefs.getBoolean("setting_bluetooth_auto_start", false) && !prefs.getBoolean(KEY_RUNNING, false) && !prefs.getBoolean(KEY_WORKDAY_ACTIVE, false)) {
-            runCatching {
-                startTrip(context, prefs, prefs.getFloat("last_odo_${profile.id}", profile.lastOdometer).formatInput(), profile.consumption.formatInput(), profile.price.formatPrice(), "Bluetoothrit · ${profile.name}", profile.electric, profile, trackingEnabled = true, notificationEnabled = true)
-            }.onFailure {
-                prefs.edit().putBoolean(KEY_RUNNING, false).putBoolean(KEY_TRACKING_ENABLED, false)
-                    .putString("bluetooth_start_status", "Android blokkeerde automatisch starten. Open VLOTRIT en tik op Start rit.").apply()
-                cancelLongTripReminder(context, prefs)
-            }
-        }
+        if (!connected.isNullOrBlank()) connectBluetoothVehicle(context, connected)
     }
 }
 
