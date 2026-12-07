@@ -40,7 +40,7 @@ internal object GitHubSoundEffects {
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 4000
             readTimeout = 5000
-            setRequestProperty("User-Agent", "VLOTRIT Android/1.59 (sound effects)")
+            setRequestProperty("User-Agent", "VLOTRIT Android/1.60 (sound effects)")
             setRequestProperty("Cache-Control", "no-cache")
         }
         return try {
@@ -74,5 +74,6 @@ internal object GitHubSoundEffects {
         main.postDelayed({ runCatching { generator.release() } }, 400L)
     }
 }
+
 
 
