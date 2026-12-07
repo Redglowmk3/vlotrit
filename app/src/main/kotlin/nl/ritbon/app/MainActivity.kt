@@ -2324,7 +2324,12 @@ private fun ContactTab(context: Context) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                 Text("Vraag of feedback?", color = Ink, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                 Text("Mail je vraag of feedback naar ons.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-                OutlinedButton(onClick = { openExternal(context, "mailto:Redglowmk3@gmail.com") }, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = {
+                    val subject = Uri.encode("Vraag of feedback over VLOTRIT")
+                    val body = Uri.encode("Hallo,\n\nMijn vraag of feedback over VLOTRIT:\n\n")
+                    val mailIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:Redglowmk3@gmail.com?subject=$subject&body=$body"))
+                    runCatching { context.startActivity(mailIntent) }
+                }, modifier = Modifier.fillMaxWidth()) {
                     Text("Redglowmk3@gmail.com")
                 }
             }
@@ -2335,6 +2340,19 @@ private fun ContactTab(context: Context) {
 
 @Composable
 private fun AppInfoTab(context: Context) {
+    var announcement by remember { mutableStateOf(cachedCommunityAnnouncement(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            try {
+                val latest = withContext(Dispatchers.IO) { fetchCommunityAnnouncement(context) }
+                rememberCommunityAnnouncement(context, latest)
+                announcement = latest
+            } catch (_: Exception) {
+                // Keep showing the last cached message while offline.
+            }
+            delay(45_000L)
+        }
+    }
     val packageInfo = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
     }
@@ -2345,6 +2363,16 @@ private fun AppInfoTab(context: Context) {
     } ?: "Onbekend"
 
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+        announcement?.let { message ->
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = BlueTint),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text("Bericht voor VLOTRIT-gebruikers", color = Forest, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(message.title, color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                    Text(message.message, color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
+                }
+            }
+        }
         OutlinedButton(onClick = { openExternal(context, "https://discord.gg/Qaua4AfNtC") }, modifier = Modifier.fillMaxWidth()) { Text("VLOTRIT Discord-server") }
         Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = CardSurface),
             elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
@@ -2844,6 +2872,11 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
     var error by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<PlannedRoute?>(null) }
     var favorites by remember { mutableStateOf(readPlannerFavorites(prefs)) }
+    val savedAddresses = remember(favorites) {
+        favorites.flatMap { listOf(it.origin, it.destination) + it.via }
+            .map(String::trim).filter(String::isNotBlank)
+            .distinctBy { it.lowercase(Locale.ROOT) }
+    }
     var favoriteName by remember { mutableStateOf("") }
     var favoriteStatus by remember { mutableStateOf("") }
     var routeFavoriteMenu by remember { mutableStateOf(false) }
@@ -2880,9 +2913,9 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(origin, { origin = it; result = null }, modifier = Modifier.weight(1f), label = { Text("Beginlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
                 Box {
-                    IconButton(onClick = { if (favorites.isNotEmpty()) originFavoriteMenu = true else favoriteStatus = "Sla eerst een route op om locaties als favoriet te kiezen." }, enabled = favorites.isNotEmpty()) { Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                    IconButton(onClick = { if (savedAddresses.isNotEmpty()) originFavoriteMenu = true else favoriteStatus = "Sla eerst een route op om locaties als favoriet te kiezen." }, enabled = savedAddresses.isNotEmpty()) { Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
                     DropdownMenu(expanded = originFavoriteMenu, onDismissRequest = { originFavoriteMenu = false }) {
-                        favorites.distinctBy { it.origin.trim().lowercase(Locale.ROOT) }.forEach { fav -> DropdownMenuItem(text = { Column { Text(fav.origin); Text(fav.name, color = Muted, fontSize = 11.sp) } }, onClick = { origin = fav.origin; result = null; originFavoriteMenu = false }) }
+                        savedAddresses.forEach { address -> DropdownMenuItem(text = { Text(address) }, onClick = { origin = address; result = null; originFavoriteMenu = false }) }
                     }
                 }
             }
@@ -2917,9 +2950,9 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(destination, { destination = it; result = null }, modifier = Modifier.weight(1f), label = { Text("Eindlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
                 Box {
-                    IconButton(onClick = { if (favorites.isNotEmpty()) destinationFavoriteMenu = true else favoriteStatus = "Sla eerst een route op om locaties als favoriet te kiezen." }, enabled = favorites.isNotEmpty()) { Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                    IconButton(onClick = { if (savedAddresses.isNotEmpty()) destinationFavoriteMenu = true else favoriteStatus = "Sla eerst een route op om locaties als favoriet te kiezen." }, enabled = savedAddresses.isNotEmpty()) { Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
                     DropdownMenu(expanded = destinationFavoriteMenu, onDismissRequest = { destinationFavoriteMenu = false }) {
-                        favorites.distinctBy { it.destination.trim().lowercase(Locale.ROOT) }.forEach { fav -> DropdownMenuItem(text = { Column { Text(fav.destination); Text(fav.name, color = Muted, fontSize = 11.sp) } }, onClick = { destination = fav.destination; result = null; destinationFavoriteMenu = false }) }
+                        savedAddresses.forEach { address -> DropdownMenuItem(text = { Text(address) }, onClick = { destination = address; result = null; destinationFavoriteMenu = false }) }
                     }
                 }
             }

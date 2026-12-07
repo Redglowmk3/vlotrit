@@ -1,0 +1,2 @@
+# Vervang deze commentaarregels door je bericht en sla het bestand op op de GitHub-branch main.
+# Het bericht verschijnt bovenaan in Info zodra VLOTRIT het bestand opnieuw ophaalt.
