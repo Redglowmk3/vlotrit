@@ -673,6 +673,7 @@ private fun RitbonApp() {
     LaunchedEffect(Unit) {
         if (prefs.getString(KEY_VEHICLES, null) == null) writeVehicleProfiles(prefs, profiles)
         prefs.edit().putString(KEY_SELECTED_VEHICLE, selectedVehicleId).apply()
+        runCatching { updateVlotritPushSubscription(context, prefs.getBoolean("setting_community_announcements", true)) }
         scheduleUpdateNotificationChecks(context)
         val announcementRequest = androidx.work.PeriodicWorkRequestBuilder<CommunityAnnouncementWorker>(15, java.util.concurrent.TimeUnit.MINUTES)
             .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
@@ -2132,6 +2133,7 @@ private fun SettingsTab(
     var updateNotifications by remember { mutableStateOf(prefs.getBoolean("setting_update_notifications", false)) }
     val announcementPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         onCommunityAnnouncementsChange(granted)
+        runCatching { updateVlotritPushSubscription(context, granted) }
     }
     val bluetoothPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) loadBondedBluetoothDevices(context) { bluetoothDevices = it; bluetoothStatus = if (it.isEmpty()) "Geen gekoppelde apparaten gevonden." else "Kies het Bluetooth-apparaat van je auto." }
@@ -2259,7 +2261,10 @@ private fun SettingsTab(
                 SettingToggle("Community announcements", "Show each published VLOTRIT message once on this device. Android notification permission is required.", communityAnnouncements, { enabled ->
                     if (enabled && Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                         announcementPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else onCommunityAnnouncementsChange(enabled)
+                    else {
+                        onCommunityAnnouncementsChange(enabled)
+                        runCatching { updateVlotritPushSubscription(context, enabled) }
+                    }
                 })
                 HorizontalDivider()
                 SettingToggle("Standaard ritmelding", "Standaard voor nieuwe ritten. Je kunt de melding per rit nog aanpassen vóór je start.", trackingNotification, onTrackingNotificationChange)

@@ -46,6 +46,10 @@ Deze diensten ontvangen de gegevens die nodig zijn voor de aangevraagde functie.
 
 VLOTRIT controleert niet vanuit de app op nieuwe versies en downloadt of installeert geen updates. Updates van de Play Store-versie worden via Google Play aangeboden. Voor de GitHub-versie downloadt de gebruiker een APK zelf via GitHub; GitHub kan daarbij gebruikelijke technische aanvraaggegevens verwerken.
 
+### Pushberichten
+
+Wanneer Firebase Cloud Messaging (FCM) voor VLOTRIT is geconfigureerd en je mededelingen in Instellingen aan laat staan, abonneert de app zich op de algemene VLOTRIT-berichtengroep. Google verwerkt daarvoor een FCM-installatie-/registratiegegeven en technische afleverinformatie om berichten te bezorgen. De appontwikkelaar krijgt geen lijst met telefoonnummers of persoonlijke gebruikersprofielen. Je kunt mededelingen in VLOTRIT uitschakelen; de app meldt zich dan af voor de berichtengroep. De inhoud van een mededeling staat ook in het openbare bestand `bericht.txt` op GitHub.
+
 ### Delen en contact
 
 Een bon, overzicht, afbeelding, PDF of GPX-route wordt alleen klaargezet wanneer je zelf op delen of exporteren tikt. Android laat je daarna een app kiezen. De gekozen app ontvangt de informatie of het bestand dat je deelt en kan die volgens het eigen beleid verwerken.
@@ -66,6 +70,7 @@ De gebruikte externe diensten kunnen onder meer zijn:
 - [ANWB](https://www.anwb.nl/)
 - [Hoeveelbenzine.nl](https://hoeveelbenzine.nl/)
 - [GitHub](https://github.com/) voor releases en APK-downloads
+- [Firebase Cloud Messaging](https://firebase.google.com/docs/cloud-messaging) voor pushberichten, wanneer deze functie is geconfigureerd
 - Android of de locatie-/Geocoder-provider van je apparaat
 
 ## Bewaren en verwijderen
