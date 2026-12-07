@@ -1,6 +1,6 @@
 # Privacybeleid VLOTRIT
 
-**Laatst bijgewerkt: 25 november 2026**  
+**Laatst bijgewerkt: 7 december 2026**  
 Dit beleid geldt voor VLOTRIT, waaronder de Google Play-versie (`com.vlotrit`) en de GitHub-versie (`nl.ritbon.app`).
 
 ## Wie beheert VLOTRIT?
@@ -26,6 +26,8 @@ Deze gegevens staan in de privéopslag van VLOTRIT op je apparaat. De ontwikkela
 
 Locatietoegang is nodig voor GPS-ritregistratie, automatische zakelijke ritten en het zoeken naar stations in de buurt. Je kunt voor een rit GPS uitzetten en de afstand handmatig invoeren. Als je een werkdag start, kan VLOTRIT locatie gebruiken om ritten automatisch te herkennen zolang die werkdag actief is. Android toont daarbij de ritmelding.
 
+Als je in Instellingen **Rit starten bij verbinden** inschakelt, vraagt Android ook om locatietoegang op de achtergrond ("Altijd toestaan"). VLOTRIT houdt dan een zichtbare voorgrondmelding actief en controleert lokaal de verbinding met de Bluetooth-apparaten die je aan een voertuig hebt gekoppeld. Bij verbinding start de GPS-ritregistratie; na twee minuten zonder verbinding wordt de rit afgesloten. Bluetooth-adressen en GPS-routepunten worden op het apparaat verwerkt en opgeslagen. Deze automatische functie blijft uit als je de instelling niet inschakelt of de achtergrondlocatietoestemming weigert.
+
 GPS-routepunten en berekende afstanden worden op je apparaat opgeslagen. Bij het opslaan van een rit kan VLOTRIT de coördinaten van vertrek en aankomst laten omzetten naar een adres via de Geocoder-dienst die op je Android-apparaat beschikbaar is. De gebruikte locatieprovider kan afhankelijk zijn van je apparaat- en Android-instellingen.
 
 ### Kenteken en voertuiggegevens
@@ -40,6 +42,9 @@ Als je stations in de buurt zoekt, stuurt VLOTRIT je huidige locatiecoördinaten
 
 Deze diensten ontvangen de gegevens die nodig zijn voor de aangevraagde functie. Hun servers kunnen daarnaast gebruikelijke technische gegevens verwerken, zoals IP-adres, tijdstip en technische aanvraaginformatie. De diensten worden door derden beheerd en vallen onder hun eigen privacy- en bewaarbeleid.
 
+### Updates
+
+VLOTRIT controleert niet vanuit de app op nieuwe versies en downloadt of installeert geen updates. Updates van de Play Store-versie worden via Google Play aangeboden. Voor de GitHub-versie downloadt de gebruiker een APK zelf via GitHub; GitHub kan daarbij gebruikelijke technische aanvraaggegevens verwerken.
 
 ### Delen en contact
 
