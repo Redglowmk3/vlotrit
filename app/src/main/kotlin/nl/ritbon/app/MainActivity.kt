@@ -673,7 +673,6 @@ private fun RitbonApp() {
     LaunchedEffect(Unit) {
         if (prefs.getString(KEY_VEHICLES, null) == null) writeVehicleProfiles(prefs, profiles)
         prefs.edit().putString(KEY_SELECTED_VEHICLE, selectedVehicleId).apply()
-        runCatching { updateVlotritPushSubscription(context, prefs.getBoolean("setting_community_announcements", true)) }
         scheduleUpdateNotificationChecks(context)
         val announcementRequest = androidx.work.PeriodicWorkRequestBuilder<CommunityAnnouncementWorker>(15, java.util.concurrent.TimeUnit.MINUTES)
             .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
@@ -2133,7 +2132,6 @@ private fun SettingsTab(
     var updateNotifications by remember { mutableStateOf(prefs.getBoolean("setting_update_notifications", false)) }
     val announcementPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         onCommunityAnnouncementsChange(granted)
-        runCatching { updateVlotritPushSubscription(context, granted) }
     }
     val bluetoothPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) loadBondedBluetoothDevices(context) { bluetoothDevices = it; bluetoothStatus = if (it.isEmpty()) "Geen gekoppelde apparaten gevonden." else "Kies het Bluetooth-apparaat van je auto." }
@@ -2263,7 +2261,6 @@ private fun SettingsTab(
                         announcementPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     else {
                         onCommunityAnnouncementsChange(enabled)
-                        runCatching { updateVlotritPushSubscription(context, enabled) }
                     }
                 })
                 HorizontalDivider()
@@ -2345,13 +2342,13 @@ private fun ContactTab(context: Context) {
 
 @Composable
 private fun AppInfoTab(context: Context) {
-    var announcement by remember { mutableStateOf(cachedCommunityAnnouncement(context)) }
+    var infoMessage by remember { mutableStateOf(cachedInfoMessage(context)) }
     LaunchedEffect(Unit) {
         while (true) {
             try {
-                val latest = withContext(Dispatchers.IO) { fetchCommunityAnnouncement(context) }
-                rememberCommunityAnnouncement(context, latest)
-                announcement = latest
+                val latest = withContext(Dispatchers.IO) { fetchInfoMessage() }
+                storeInfoMessage(context, latest)
+                infoMessage = latest
             } catch (_: Exception) {
                 // Keep showing the last cached message while offline.
             }
@@ -2368,13 +2365,12 @@ private fun AppInfoTab(context: Context) {
     } ?: "Onbekend"
 
     Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        announcement?.let { message ->
+        infoMessage?.let { message ->
             Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = BlueTint),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("Bericht voor VLOTRIT-gebruikers", color = Forest, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Text(message.title, color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
-                    Text(message.message, color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
+                    Text(message.text, color = Ink, fontSize = 14.sp, lineHeight = 20.sp)
                 }
             }
         }
@@ -2885,8 +2881,8 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
     var favoriteName by remember { mutableStateOf("") }
     var favoriteStatus by remember { mutableStateOf("") }
     var routeFavoriteMenu by remember { mutableStateOf(false) }
-    var originFavoriteMenu by remember { mutableStateOf(false) }
-    var destinationFavoriteMenu by remember { mutableStateOf(false) }
+    var showOriginFavorites by remember { mutableStateOf(false) }
+    var showDestinationFavorites by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val currentLocationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         if (grants[Manifest.permission.ACCESS_FINE_LOCATION] == true || grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
@@ -2917,11 +2913,8 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(origin, { origin = it; result = null }, modifier = Modifier.weight(1f), label = { Text("Beginlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
-                Box {
-                    IconButton(onClick = { if (savedAddresses.isNotEmpty()) originFavoriteMenu = true else favoriteStatus = "Sla eerst een route op om locaties als favoriet te kiezen." }, enabled = savedAddresses.isNotEmpty()) { Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                    DropdownMenu(expanded = originFavoriteMenu, onDismissRequest = { originFavoriteMenu = false }) {
-                        savedAddresses.forEach { address -> DropdownMenuItem(text = { Text(address) }, onClick = { origin = address; result = null; originFavoriteMenu = false }) }
-                    }
+                IconButton(onClick = { favorites = readPlannerFavorites(prefs); showOriginFavorites = true }) {
+                    Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2954,11 +2947,8 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             TextButton(onClick = { viaPoints = viaPoints + ""; result = null }, enabled = viaPoints.size < 6) { Text("+ Tussenstop toevoegen", color = Forest) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(destination, { destination = it; result = null }, modifier = Modifier.weight(1f), label = { Text("Eindlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
-                Box {
-                    IconButton(onClick = { if (savedAddresses.isNotEmpty()) destinationFavoriteMenu = true else favoriteStatus = "Sla eerst een route op om locaties als favoriet te kiezen." }, enabled = savedAddresses.isNotEmpty()) { Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                    DropdownMenu(expanded = destinationFavoriteMenu, onDismissRequest = { destinationFavoriteMenu = false }) {
-                        savedAddresses.forEach { address -> DropdownMenuItem(text = { Text(address) }, onClick = { destination = address; result = null; destinationFavoriteMenu = false }) }
-                    }
+                IconButton(onClick = { favorites = readPlannerFavorites(prefs); showDestinationFavorites = true }) {
+                    Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3011,6 +3001,37 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
                 Text("Indicatie voor eigen gebruik. Verkeersdrukte en gekozen route kunnen de afstand en kosten veranderen.", color = Muted, fontSize = 11.sp)
             }
         }
+    }
+    if (showOriginFavorites || showDestinationFavorites) {
+        val selectingOrigin = showOriginFavorites
+        AlertDialog(
+            onDismissRequest = { showOriginFavorites = false; showDestinationFavorites = false },
+            title = { Text(if (selectingOrigin) "Kies favoriete vertrekplek" else "Kies favoriete aankomstplek") },
+            text = {
+                if (savedAddresses.isEmpty()) {
+                    Text("Je hebt nog geen adressen opgeslagen. Sla eerst een route op als favoriet.", color = Muted)
+                } else {
+                    Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
+                        savedAddresses.forEach { address ->
+                            TextButton(
+                                onClick = {
+                                    if (selectingOrigin) origin = address else destination = address
+                                    result = null
+                                    showOriginFavorites = false
+                                    showDestinationFavorites = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(address, modifier = Modifier.fillMaxWidth(), color = Ink)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOriginFavorites = false; showDestinationFavorites = false }) { Text("Sluiten") }
+            }
+        )
     }
 }
 

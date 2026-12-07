@@ -69,19 +69,6 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Add Firebase Android configuration when configured
-        if: steps.version.outputs.exists != 'true'
-        env:
-          FIREBASE_ANDROID_CONFIG_BASE64: ${{ secrets.FIREBASE_ANDROID_CONFIG_GITHUB_BASE64 }}
-        shell: bash
-        run: |
-          if [ -n "$FIREBASE_ANDROID_CONFIG_BASE64" ]; then
-            mkdir -p app/src/github
-            echo "$FIREBASE_ANDROID_CONFIG_BASE64" | base64 --decode > app/src/github/google-services.json
-          else
-            echo "Firebase client config is not set; this build will use GitHub polling only."
-          fi
-
       - name: Build signed APK
         if: steps.version.outputs.exists != 'true'
         run: |

@@ -1,6 +1,0 @@
-# Firebase client configuration and admin credentials must stay out of source control.
-app/google-services.json
-app/src/github/google-services.json
-app/src/play/google-services.json
-firebase-service-account*.json
-service-account*.json

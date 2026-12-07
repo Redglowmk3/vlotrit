@@ -18,9 +18,6 @@
         </provider>
         <service android:name="nl.ritbon.app.RouteTrackingService" android:exported="false" android:foregroundServiceType="location" />
         <service android:name="nl.ritbon.app.BluetoothAutoService" android:exported="false" android:foregroundServiceType="connectedDevice" />
-        <service android:name="nl.ritbon.app.VlotritFirebaseMessagingService" android:exported="false">
-            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
-        </service>
         <receiver android:name="nl.ritbon.app.MaintenanceReminderReceiver" android:exported="false" />
         <receiver android:name="nl.ritbon.app.LongTripReminderReceiver" android:exported="false" />
         <receiver android:name="nl.ritbon.app.BluetoothVehicleReceiver" android:exported="false">

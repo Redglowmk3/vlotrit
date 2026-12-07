@@ -17,11 +17,7 @@ class CommunityAnnouncementWorker(context: Context, parameters: WorkerParameters
     override suspend fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         return try {
-            val announcement = fetchCommunityAnnouncement(applicationContext) ?: run {
-                rememberCommunityAnnouncement(applicationContext, null)
-                return Result.success()
-            }
-            rememberCommunityAnnouncement(applicationContext, announcement)
+            val announcement = fetchCommunityAnnouncement(applicationContext) ?: return Result.success()
             if (!prefs.getBoolean("setting_community_announcements", true) ||
                 announcement.id == prefs.getString("last_community_announcement", "")) return Result.success()
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return Result.success()
