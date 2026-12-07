@@ -30,6 +30,8 @@ internal fun scheduleMaintenanceAlerts(context: Context, reminder: JSONObject) {
 
 class MaintenanceReminderReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        GitHubSoundEffects.play(context, "reminder_soon", prefs.getBoolean("setting_sound_effects", true))
         val id = "vlotrit_maintenance_reminders"
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(id, "Voertuigherinneringen", NotificationManager.IMPORTANCE_DEFAULT))
@@ -63,6 +65,7 @@ class LongTripReminderReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!prefs.getBoolean(KEY_RUNNING, false) || prefs.getLong(KEY_STARTED_AT, 0L) != intent.getLongExtra("started_at", -1L)) return
+        GitHubSoundEffects.play(context, "reminder_soon", prefs.getBoolean("setting_sound_effects", true))
         val channelId = "vlotrit_trip_duration"
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(channelId, "Ritduur herinnering", NotificationManager.IMPORTANCE_DEFAULT))
@@ -73,3 +76,4 @@ class LongTripReminderReceiver : android.content.BroadcastReceiver() {
             .setAutoCancel(true).build())
     }
 }
+

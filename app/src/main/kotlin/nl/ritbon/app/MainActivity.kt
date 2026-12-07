@@ -660,6 +660,7 @@ private fun RitbonApp() {
         val savedProfile = profiles.first { it.id == profile.id }
         writeVehicleProfiles(prefs, profiles)
         GitHubSoundEffects.play(context, "vehicle_saved", soundEffects)
+        if (profile.lastOdometer != selectedVehicle.lastOdometer) GitHubSoundEffects.play(context, "odometer_updated", soundEffects)
         selectVehicle(savedProfile, navigateToTripTab = selectedTab !in 7..15)
     }
     fun deleteVehicleProfile(profile: VehicleProfile) {
@@ -790,6 +791,7 @@ private fun RitbonApp() {
     val onTripAction: () -> Unit = {
         val electricTab = selectedTab == 1
         if (!running) {
+            GitHubSoundEffects.play(context, "button_click", soundEffects)
             tripNotificationChoice = prefs.getBoolean("setting_tracking_notification", true)
             showTripStartDialog = true
         } else {
@@ -835,6 +837,7 @@ private fun RitbonApp() {
             context.getSystemService(NotificationManager::class.java).cancel(TRACKING_NOTIFICATION_ID)
             running = false
             GitHubSoundEffects.play(context, "trip_stop", soundEffects)
+            GitHubSoundEffects.play(context, "destination_reached", soundEffects)
             if (arrivalFanfare) GitHubSoundEffects.play(context, "fanfare")
             startOdo = endOdo.formatInput(); info = "Eindstand ${endOdo.formatNl()} km opgeslagen als je volgende beginstand."
             val localStop = java.util.Calendar.getInstance().apply { timeInMillis = stoppedAt }
@@ -875,6 +878,7 @@ private fun RitbonApp() {
                           15 -> { HorizontalDivider(Modifier.padding(vertical = 8.dp)); Text("ABOUT VLOTRIT", Modifier.padding(start = 20.dp, top = 4.dp, bottom = 4.dp), color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) }
                       }
                       NavigationDrawerItem(label = { Text(label) }, selected = selectedTab == index, onClick = {
+                          GitHubSoundEffects.play(context, "button_click", soundEffects)
                           when (index) {
                               0 -> if (running || workdayActive) { if (!prefs.getBoolean(KEY_TRIP_ELECTRIC, false)) selectedTab = 0 } else profiles.firstOrNull { !it.electric }?.let { selectVehicle(it) }
                               1 -> if (running || workdayActive) { if (prefs.getBoolean(KEY_TRIP_ELECTRIC, false)) selectedTab = 1 } else profiles.firstOrNull { it.electric }?.let { selectVehicle(it) }
@@ -919,7 +923,7 @@ private fun RitbonApp() {
                 Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Snel naar", color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     listOf(listOf(2 to "Ritten", 3 to "Planner", 4 to "Zakelijk", 5 to "Inzicht"), listOf(6 to "Laadbeurten", 13 to "Tankbeurten", 8 to "Onderhoud", 9 to "Voertuigen")).forEach { group ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) { group.forEach { (tab, label) -> OutlinedButton(onClick = { selectedTab = tab }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)) { Text(label, fontSize = 10.sp, maxLines = 1) } }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) { group.forEach { (tab, label) -> OutlinedButton(onClick = { GitHubSoundEffects.play(context, "button_click", soundEffects); selectedTab = tab }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 5.dp)) { Text(label, fontSize = 10.sp, maxLines = 1) } }
                         }
                     }
                 }
@@ -1035,6 +1039,7 @@ private fun RitbonApp() {
                     onStart = { showWorkdayLocationDisclosure = true },
                     onStop = {
                         stopBusinessWorkday(context, prefs)
+                        GitHubSoundEffects.play(context, "workday_saved", soundEffects)
                         workdayActive = false
                         businessTripActive = false
                         running = false
@@ -1801,7 +1806,7 @@ private fun InsightsTab(context: Context, trips: List<TripRecord>, profiles: Lis
                 }
                 val periodTotal = values.sum()
                 Text(if (metric == "Kosten") "Totaal in deze periode: ${periodTotal.euro()}" else "Totaal in deze periode: ${periodTotal.formatNl()} km", color = Forest, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                if (range == "Maand") OutlinedButton(onClick = { shareInsightChart(context, buckets, metric, if (metric == "Kosten") "€" else "km") }, modifier = Modifier.fillMaxWidth()) { Text("Download maandgrafiek (PNG)") }
+                if (range == "Maand") OutlinedButton(onClick = { GitHubSoundEffects.play(context, "button_click", context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("setting_sound_effects", true)); shareInsightChart(context, buckets, metric, if (metric == "Kosten") "€" else "km") }, modifier = Modifier.fillMaxWidth()) { Text("Download maandgrafiek (PNG)") }
                 Text("De grafiek gebruikt je opgeslagen ritten en houdt rekening met brandstof-, stroom- en afschrijvingskosten.", color = Muted, fontSize = 11.sp)
             }
         }
@@ -2580,6 +2585,7 @@ private fun StationsTab(context: Context, prefs: android.content.SharedPreferenc
         }
         Text(status, color = if (status.startsWith("Geen") || status.startsWith("Locatie")) Color(0xFF9A5B16) else Muted, fontSize = 11.sp)
         Button(onClick = {
+            GitHubSoundEffects.play(context, "button_click", prefs.getBoolean("setting_sound_effects", true))
             if (hasLocation) permissionRefresh++ else {
                 val requested = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
                 locationLauncher.launch(requested.toTypedArray())
@@ -2601,7 +2607,10 @@ private fun StationsTab(context: Context, prefs: android.content.SharedPreferenc
         sortedStations.forEach { station ->
             val key = "${station.latitude},${station.longitude}"
             val expanded = expandedStation == key
-            Card(Modifier.fillMaxWidth().clickable { expandedStation = if (expanded) null else key },
+            Card(Modifier.fillMaxWidth().clickable {
+                expandedStation = if (expanded) null else key
+                if (!expanded) GitHubSoundEffects.play(context, if (station.kind == "Tankstation") "station_selected" else "charger_selected", prefs.getBoolean("setting_sound_effects", true))
+            },
                 shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = CardSurface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2884,6 +2893,7 @@ private fun readPlannerSavedAddresses(prefs: android.content.SharedPreferences):
 
 @Composable
 private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferences, vehicle: VehicleProfile) {
+    LaunchedEffect(Unit) { GitHubSoundEffects.play(context, "planner_opened", prefs.getBoolean("setting_sound_effects", true)) }
     var origin by remember { mutableStateOf("") }
     var destination by remember { mutableStateOf("") }
     var viaPoints by remember { mutableStateOf(listOf<String>()) }
@@ -2929,13 +2939,14 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
                     DropdownMenu(expanded = routeFavoriteMenu, onDismissRequest = { routeFavoriteMenu = false }) {
                         favorites.forEach { fav -> DropdownMenuItem(text = { Column { Text(fav.name); Text("${fav.origin} → ${fav.destination}", color = Muted, fontSize = 11.sp) } }, onClick = {
                             origin = fav.origin; destination = fav.destination; viaPoints = fav.via; roundTrip = fav.roundTrip; result = null; routeFavoriteMenu = false
+                            GitHubSoundEffects.play(context, "route_favorite_selected", prefs.getBoolean("setting_sound_effects", true))
                         }) }
                     }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(origin, { origin = it; result = null }, modifier = Modifier.weight(1f), label = { Text("Beginlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
-                IconButton(onClick = { favorites = readPlannerFavorites(prefs); savedAddresses = readPlannerSavedAddresses(prefs); showOriginFavorites = true }) {
+                IconButton(onClick = { GitHubSoundEffects.play(context, "button_click", prefs.getBoolean("setting_sound_effects", true)); favorites = readPlannerFavorites(prefs); savedAddresses = readPlannerSavedAddresses(prefs); showOriginFavorites = true }) {
                     Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -2969,7 +2980,7 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             TextButton(onClick = { viaPoints = viaPoints + ""; result = null }, enabled = viaPoints.size < 6) { Text("+ Tussenstop toevoegen", color = Forest) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(destination, { destination = it; result = null }, modifier = Modifier.weight(1f), label = { Text("Eindlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
-                IconButton(onClick = { favorites = readPlannerFavorites(prefs); savedAddresses = readPlannerSavedAddresses(prefs); showDestinationFavorites = true }) {
+                IconButton(onClick = { GitHubSoundEffects.play(context, "button_click", prefs.getBoolean("setting_sound_effects", true)); favorites = readPlannerFavorites(prefs); savedAddresses = readPlannerSavedAddresses(prefs); showDestinationFavorites = true }) {
                     Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -2996,6 +3007,7 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
                 Text("Afschrijving meenemen (${vehicle.depreciationPerKm.euro()}/km)", color = Ink, fontSize = 13.sp)
             }
             Button(onClick = {
+                GitHubSoundEffects.play(context, "button_click", prefs.getBoolean("setting_sound_effects", true))
                 loading = true; error = ""; result = null
                 scope.launch {
                     try { result = withContext(Dispatchers.IO) { fetchPlannedRoute(origin, viaPoints.filter { it.isNotBlank() }, destination, roundTrip) }; GitHubSoundEffects.play(context, "route_ready", prefs.getBoolean("setting_sound_effects", true)) }
@@ -3041,6 +3053,7 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
                                     result = null
                                     showOriginFavorites = false
                                     showDestinationFavorites = false
+                                    GitHubSoundEffects.play(context, "route_favorite_selected", prefs.getBoolean("setting_sound_effects", true))
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -3848,6 +3861,7 @@ private fun shareInsightChart(context: Context, buckets: List<InsightBucket>, me
         canvas.drawText("Eenheid: $unit · Gebaseerd op opgeslagen ritten", 55f, 690f, paint)
         val dir = File(context.cacheDir, "shared").apply { mkdirs() }; val file = File(dir, "VLOTRIT-maandgrafiek.png")
         FileOutputStream(file).use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }; bitmap.recycle()
+        GitHubSoundEffects.play(context, "report_ready", context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("setting_sound_effects", true))
         shareUri(context, file, "image/png", "VLOTRIT maandgrafiek")
     } catch (_: Exception) { Toast.makeText(context, "Grafiek kon niet worden opgeslagen.", Toast.LENGTH_SHORT).show() }
 }
@@ -3993,6 +4007,7 @@ private fun Float.euro() = NumberFormat.getCurrencyInstance(Locale("nl", "NL")).
 private fun Date.clock() = SimpleDateFormat("dd-MM HH:mm", Locale("nl", "NL")).format(this)
 private fun Date.dateTime() = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale("nl", "NL")).format(this)
 private fun Long.dateTimeOrUnknown() = if (this > 0L) Date(this).dateTime() else "Niet beschikbaar"
+
 
 
 
