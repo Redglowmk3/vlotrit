@@ -17,7 +17,8 @@ internal object GitHubSoundEffects {
     private val main = Handler(Looper.getMainLooper())
     private val allowedNames = setOf(
         "trip_start", "trip_stop", "workday_start", "workday_stop", "fuel_saved",
-        "charge_saved", "horn", "fanfare", "easter_egg"
+        "charge_saved", "horn", "fanfare", "easter_egg", "route_ready", "favorite_saved",
+        "vehicle_saved", "reminder_saved", "receipt_shared", "export_ready", "medal_unlocked"
     )
 
     fun play(context: Context, name: String, enabled: Boolean = true) {
@@ -39,7 +40,7 @@ internal object GitHubSoundEffects {
         val connection = (url.openConnection() as HttpURLConnection).apply {
             connectTimeout = 4000
             readTimeout = 5000
-            setRequestProperty("User-Agent", "VLOTRIT Android/1.58 (sound effects)")
+            setRequestProperty("User-Agent", "VLOTRIT Android/1.59 (sound effects)")
             setRequestProperty("Cache-Control", "no-cache")
         }
         return try {
@@ -73,4 +74,5 @@ internal object GitHubSoundEffects {
         main.postDelayed({ runCatching { generator.release() } }, 400L)
     }
 }
+
 

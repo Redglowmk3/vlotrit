@@ -58,6 +58,7 @@ private val commonUi = mapOf(
 
 internal fun localizeVlotritText(source: String): String {
     val lang = vlotritLanguage
+    extraTranslation(source, lang)?.let { return it }
     commonUi[source]?.get(listOf("nl", "en", "de", "fr").indexOf(lang).takeIf { it >= 0 } ?: 1)?.let { return it }
     val englishKey = translations["nl"]?.entries?.firstOrNull { it.value == source }?.key
         ?: source.takeIf { key -> translations.values.any { it.containsKey(key) } }
@@ -76,7 +77,9 @@ internal fun localizeVlotritText(source: String): String {
         "de" -> listOf("Voertuig:" to "Fahrzeug:", "rit(ten)" to "Fahrt(en)", "Tussenstop toevoegen" to "Zwischenstopp hinzufügen", "Kies datum" to "Datum auswählen", "Verwijder selectie" to "Auswahl löschen", "Ritten opgeslagen" to "Fahrten gespeichert", "tot nu toe" to "bisher", "Prijs per liter" to "Preis pro Liter", "Prijs per kWh" to "Preis pro kWh", "Start je werkdag" to "Arbeitstag starten", "Rit gestart" to "Fahrt gestartet", "Geen ritten" to "Keine Fahrten", "Nieuwe rit" to "Neue Fahrt", "Werkdag gestart" to "Arbeitstag gestartet", "Rit veilig opgeslagen" to "Fahrt sicher gespeichert")
         else -> listOf("Voertuig:" to "Véhicule :", "rit(ten)" to "trajet(s)", "Tussenstop toevoegen" to "Ajouter une étape", "Kies datum" to "Choisir une date", "Verwijder selectie" to "Supprimer la sélection", "Ritten opgeslagen" to "Trajets enregistrés", "tot nu toe" to "jusqu'ici", "Prijs per liter" to "Prix par litre", "Prijs per kWh" to "Prix par kWh", "Start je werkdag" to "Démarrer la journée", "Rit gestart" to "Trajet démarré", "Geen ritten" to "Aucun trajet", "Nieuwe rit" to "Nouveau trajet", "Werkdag gestart" to "Journée démarrée", "Rit veilig opgeslagen" to "Trajet enregistré")
     }
-    return parts.fold(source) { value, (from, to) -> value.replace(from, to, ignoreCase = false) }
+    val partiallyTranslated = parts.fold(source) { value, (from, to) -> value.replace(from, to, ignoreCase = false) }
+    return dynamicUiParts[lang].orEmpty().sortedByDescending { it.first.length }
+        .fold(partiallyTranslated) { value, (from, to) -> value.replace(from, to, ignoreCase = false) }
 }
 
 @Composable
@@ -106,3 +109,4 @@ internal fun Text(
         softWrap = softWrap, maxLines = maxLines, minLines = minLines, onTextLayout = onTextLayout, style = style
     )
 }
+

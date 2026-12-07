@@ -14,5 +14,6 @@ Pas `bericht.txt` op de branch `main` aan. Gebruik taalblokken zoals `[nl]`, `[e
 
 ## Geluidseffecten aanpassen
 
-Vervang of voeg MP3-bestanden toe in `sounds/` op de branch `main`. Gebruik deze vaste bestandsnamen: `trip_start.mp3`, `trip_stop.mp3`, `workday_start.mp3`, `workday_stop.mp3`, `fuel_saved.mp3`, `charge_saved.mp3`, `horn.mp3`, `fanfare.mp3` en `easter_egg.mp3`. De app haalt het bestand bij het afspelen rechtstreeks op van GitHub en bewaart de laatste versie lokaal voor offline gebruik. Een nieuw bestand wordt bij een volgend geluidseffect gebruikt. Houd bestanden kort en klein (maximaal 1,5 MB).
+Vervang of voeg MP3-bestanden toe in `sounds/` op de branch `main`. De vaste bestandsnamen en bijbehorende acties staan in [`sounds/README.md`](sounds/README.md). De app controleert GitHub wanneer een effect wordt afgespeeld en bewaart de audio lokaal voor offline gebruik. Houd bestanden kort (bij voorkeur minder dan 2 seconden) en kleiner dan 1,5 MB. Gebruik alleen audio waar je rechten op hebt.
+
 

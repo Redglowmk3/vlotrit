@@ -659,6 +659,7 @@ private fun RitbonApp() {
         profiles = profiles.filterNot { it.id == profile.id } + profile
         val savedProfile = profiles.first { it.id == profile.id }
         writeVehicleProfiles(prefs, profiles)
+        GitHubSoundEffects.play(context, "vehicle_saved", soundEffects)
         selectVehicle(savedProfile, navigateToTripTab = selectedTab !in 7..15)
     }
     fun deleteVehicleProfile(profile: VehicleProfile) {
@@ -2075,6 +2076,7 @@ private fun MaintenanceTab(
                     val reminder = JSONObject().put("id", System.currentTimeMillis()).put("kind", kind).put("date", dueDate).put("odometer", odo).put("note", note.trim())
                         .put("vehicleId", vehicle.id).put("vehicleName", vehicle.name).put("licensePlate", vehicle.licensePlate)
                     reminders.add(reminder); scheduleMaintenanceAlerts(context, reminder)
+                    GitHubSoundEffects.play(context, "reminder_saved", prefs.getBoolean("setting_sound_effects", true))
                     persist(); dueDate = ""; dueOdo = ""; note = ""
                 }
             }, enabled = dueDate.isNotBlank() || (dueOdo.replace(',', '.').toFloatOrNull() ?: 0f) > 0f, modifier = Modifier.fillMaxWidth()) { Text("Herinnering opslaan") }
@@ -2264,7 +2266,7 @@ private fun SettingsTab(
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
                 Text("Voorkeuren", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                 SettingToggle("Geluidseffecten", "Schakel de kleine geluidjes van VLOTRIT in of uit.", soundEffects, onSoundChange)
-                Text("Je kunt de audio aanpassen via GitHub: vervang de mp3-bestanden in de map sounds. De app haalt de nieuwste versie op wanneer een effect wordt afgespeeld en bewaart die ook voor offline gebruik.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                Text("Pas geluiden aan via GitHub: vervang MP3-bestanden volgens sounds/README.md. VLOTRIT controleert het bestand bij gebruik en bewaart het voor offline afspelen.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
                 HorizontalDivider()
                 SettingToggle("Schudden voor willekeur", "Schud op het startscherm om een opgeslagen rit te kiezen.", shakeToSelect, onShakeChange)
                 HorizontalDivider()
@@ -2432,6 +2434,7 @@ private fun AppInfoTab(context: Context) {
 
 @Composable
 private fun MedalsTab(trips: List<TripRecord>, prefs: android.content.SharedPreferences) {
+    val context = LocalContext.current
     val totalKm = trips.sumOf { it.distanceKm.toDouble() }.toFloat()
     val business = trips.count { it.category == "Zakelijk" }
     val evTrips = trips.count { it.electric }
@@ -2446,6 +2449,14 @@ private fun MedalsTab(trips: List<TripRecord>, prefs: android.content.SharedPref
         Triple("⚡", "Stil en elektrisch", evTrips >= 1),
         Triple("🧭", "Routeplanner ontdekt", prefs.getString("planner_favorites", "[]")?.let { runCatching { JSONArray(it).length() > 0 }.getOrDefault(false) } == true)
     )
+    val earnedMedalIds = medals.filter { it.third }.map { it.second }.toSet()
+    LaunchedEffect(earnedMedalIds) {
+        val previous = prefs.getStringSet("earned_medals_seen", emptySet()).orEmpty()
+        if (previous.isNotEmpty() && earnedMedalIds.any { it !in previous }) {
+            GitHubSoundEffects.play(context, "medal_unlocked", prefs.getBoolean("setting_sound_effects", true))
+        }
+        prefs.edit().putStringSet("earned_medals_seen", earnedMedalIds).apply()
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = BlueTint)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -2936,7 +2947,7 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
                 }, modifier = Modifier.weight(1f)) { Text("Mijn locatie") }
                 OutlinedButton(onClick = {
                     if (origin.isBlank() || destination.isBlank()) favoriteStatus = "Vul eerst een begin- en eindlocatie in."
-                    else { val f = PlannerFavorite(System.currentTimeMillis(), favoriteName.ifBlank { "$origin → $destination" }, origin.trim(), destination.trim(), viaPoints.filter { it.isNotBlank() }, roundTrip); favorites = listOf(f) + favorites; writePlannerFavorites(prefs, favorites); savedAddresses = readPlannerSavedAddresses(prefs); favoriteStatus = "Route opgeslagen bij favorieten."; favoriteName = "" }
+                    else { val f = PlannerFavorite(System.currentTimeMillis(), favoriteName.ifBlank { "$origin → $destination" }, origin.trim(), destination.trim(), viaPoints.filter { it.isNotBlank() }, roundTrip); favorites = listOf(f) + favorites; writePlannerFavorites(prefs, favorites); savedAddresses = readPlannerSavedAddresses(prefs); GitHubSoundEffects.play(context, "favorite_saved", prefs.getBoolean("setting_sound_effects", true)); favoriteStatus = "Route opgeslagen bij favorieten."; favoriteName = "" }
                 }, modifier = Modifier.weight(1f)) { Text("Bewaar favoriet") }
             }
             OutlinedTextField(favoriteName, { favoriteName = it }, Modifier.fillMaxWidth(), label = { Text("Naam favoriet (optioneel)") }, singleLine = true)
@@ -2987,7 +2998,7 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             Button(onClick = {
                 loading = true; error = ""; result = null
                 scope.launch {
-                    try { result = withContext(Dispatchers.IO) { fetchPlannedRoute(origin, viaPoints.filter { it.isNotBlank() }, destination, roundTrip) } }
+                    try { result = withContext(Dispatchers.IO) { fetchPlannedRoute(origin, viaPoints.filter { it.isNotBlank() }, destination, roundTrip) }; GitHubSoundEffects.play(context, "route_ready", prefs.getBoolean("setting_sound_effects", true)) }
                     catch (e: Exception) { error = e.message ?: "Route kon niet worden berekend." }
                     finally { loading = false }
                 }
@@ -3382,6 +3393,7 @@ private fun ActualEnergyEditor(trip: TripRecord, onSave: (Float?) -> Unit) {
 }
 
 private fun shareTrip(context: Context, trip: TripRecord, body: String? = null) {
+    GitHubSoundEffects.play(context, "receipt_shared", context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("setting_sound_effects", true))
     val receiptLines = mutableListOf(
         "VLOTRIT Bon${if (trip.name.isNotBlank()) " · ${trip.name}" else ""}",
         "Categorie: ${trip.category}",
@@ -3806,6 +3818,7 @@ private fun sharePdf(context: Context, filename: String, title: String, lines: L
 }
 
 private fun shareTextFile(context: Context, filename: String, mime: String, contents: String, subject: String) {
+    GitHubSoundEffects.play(context, "export_ready", context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("setting_sound_effects", true))
     val file = File(context.cacheDir, "shared/$filename").apply { parentFile?.mkdirs() }
     file.writeText(contents)
     shareUri(context, file, mime, subject)
@@ -3980,5 +3993,6 @@ private fun Float.euro() = NumberFormat.getCurrencyInstance(Locale("nl", "NL")).
 private fun Date.clock() = SimpleDateFormat("dd-MM HH:mm", Locale("nl", "NL")).format(this)
 private fun Date.dateTime() = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale("nl", "NL")).format(this)
 private fun Long.dateTimeOrUnknown() = if (this > 0L) Date(this).dateTime() else "Niet beschikbaar"
+
 
 
