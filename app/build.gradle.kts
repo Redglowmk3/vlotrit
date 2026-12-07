@@ -12,8 +12,8 @@ android {
         applicationId = "nl.ritbon.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 58
-        versionName = "1.57"
+        versionCode = 59
+        versionName = "1.58"
     }
 
     flavorDimensions += "distribution"
@@ -63,5 +63,6 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
 
 

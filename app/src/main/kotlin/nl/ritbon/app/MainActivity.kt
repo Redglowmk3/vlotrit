@@ -17,8 +17,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -386,6 +384,7 @@ internal fun saveAutomaticBusinessTrip(prefs: android.content.SharedPreferences,
     prefs.edit().putBoolean(KEY_BUSINESS_TRIP_ACTIVE, false).putBoolean(KEY_RUNNING, false)
         .putFloat(KEY_END_ODO, endKm).putFloat(KEY_LAST_ODO, endKm).putLong(KEY_STOPPED_AT, stoppedAt)
         .putInt(KEY_BUSINESS_TRIP_COUNT, nextCount).apply()
+    context?.let { GitHubSoundEffects.play(it, "trip_stop", prefs.getBoolean("setting_sound_effects", true)) }
     return true
 }
 
@@ -400,6 +399,7 @@ internal fun startBusinessWorkday(context: Context, prefs: android.content.Share
         .putBoolean(KEY_ACTIVE_DEPRECIATION, vehicle.depreciationEnabled).putFloat(KEY_ACTIVE_DEPRECIATION_RATE, vehicle.depreciationPerKm)
         .putLong(KEY_STOPPED_AT, 0L).putFloat(KEY_LAST_LAT, Float.NaN).putFloat(KEY_LAST_LON, Float.NaN).apply()
     ContextCompat.startForegroundService(context, Intent(context, RouteTrackingService::class.java).setAction(ACTION_START_WORKDAY))
+    GitHubSoundEffects.play(context, "workday_start", prefs.getBoolean("setting_sound_effects", true))
 }
 
 internal fun stopBusinessWorkday(context: Context, prefs: android.content.SharedPreferences) {
@@ -408,6 +408,7 @@ internal fun stopBusinessWorkday(context: Context, prefs: android.content.Shared
     saveAutomaticBusinessTrip(prefs, context)
     prefs.edit().putBoolean(KEY_BUSINESS_TRIP_ACTIVE, false).apply()
     context.getSystemService(NotificationManager::class.java).cancel(TRACKING_NOTIFICATION_ID)
+    GitHubSoundEffects.play(context, "workday_stop", prefs.getBoolean("setting_sound_effects", true))
 }
 
 private fun readVehicleProfiles(prefs: android.content.SharedPreferences): List<VehicleProfile> = try {
@@ -580,7 +581,7 @@ private fun RitbonApp() {
     LaunchedEffect(logoConfettiBurst) {
         if (logoConfettiBurst > 0) {
             showLogoConfetti = true
-            if (soundEffects) playEasterEggSound()
+            GitHubSoundEffects.play(context, "easter_egg", soundEffects)
             delay(1800)
             showLogoConfetti = false
         }
@@ -832,7 +833,8 @@ private fun RitbonApp() {
             cancelLongTripReminder(context, prefs)
             context.getSystemService(NotificationManager::class.java).cancel(TRACKING_NOTIFICATION_ID)
             running = false
-            if (arrivalFanfare) playEasterEggSound(fanfare = true)
+            GitHubSoundEffects.play(context, "trip_stop", soundEffects)
+            if (arrivalFanfare) GitHubSoundEffects.play(context, "fanfare")
             startOdo = endOdo.formatInput(); info = "Eindstand ${endOdo.formatNl()} km opgeslagen als je volgende beginstand."
             val localStop = java.util.Calendar.getInstance().apply { timeInMillis = stoppedAt }
             if ((localStop.get(java.util.Calendar.HOUR_OF_DAY) == 23 && localStop.get(java.util.Calendar.MINUTE) >= 30) || localStop.get(java.util.Calendar.HOUR_OF_DAY) in 0..4) showGoodNightDialog = true
@@ -910,7 +912,7 @@ private fun RitbonApp() {
                 }
             }
             if (selectedTab !in 7..16) VehicleProfilesCard(profiles, selectedVehicle.id, enabled = !running && !workdayActive,
-                onSelect = { selectVehicle(it) }, onPlateEasterEgg = { logoConfettiBurst++ }, onHornEasterEgg = { if (soundEffects) playEasterEggSound(horn = true) })
+                onSelect = { selectVehicle(it) }, onPlateEasterEgg = { logoConfettiBurst++ }, onHornEasterEgg = { GitHubSoundEffects.play(context, "horn", soundEffects) })
             HeroBanner(selectedTab, running, gpsError, workdayActive, onTripAction)
             if (selectedTab in 0..1 && !running && !workdayActive) Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = CardSurface)) {
                 Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1650,6 +1652,7 @@ private fun startTrip(context: Context, prefs: android.content.SharedPreferences
         if (notificationEnabled) publishActiveTripNotification(context, prefs)
         else context.getSystemService(NotificationManager::class.java).cancel(TRACKING_NOTIFICATION_ID)
     }
+    GitHubSoundEffects.play(context, "trip_start", prefs.getBoolean("setting_sound_effects", true))
 }
 
 @Composable
@@ -1852,6 +1855,7 @@ private fun ChargeSessionsTab(prefs: android.content.SharedPreferences, vehicle:
                         val session = ChargeSession(System.currentTimeMillis(), vehicle.id, vehicle.name, energy, rate, location.trim(), System.currentTimeMillis())
                         sessions = listOf(session) + sessions
                         writeChargeSessions(prefs, sessions)
+                        GitHubSoundEffects.play(context, "charge_saved", prefs.getBoolean("setting_sound_effects", true))
                         kwh = ""; location = ""
                         message = "Laadbeurt opgeslagen."
                     }
@@ -1937,7 +1941,7 @@ private fun FuelSessionsTab(context: Context, prefs: android.content.SharedPrefe
                     val l = litres.replace(',', '.').toFloatOrNull(); val p = price.replace(',', '.').toFloatOrNull()
                     if (vehicle.electric) message = "Kies een brandstofvoertuig om een tankbeurt vast te leggen."
                     else if (l == null || l <= 0 || p == null || p < 0) message = "Vul liters en een geldige literprijs in."
-                    else { rows = listOf(FuelSession(System.currentTimeMillis(), vehicle.id, vehicle.name, l, p, vehicle.fuelType, place.trim(), System.currentTimeMillis())) + rows; writeFuelSessions(prefs, rows); litres = ""; place = ""; message = "Tankbeurt opgeslagen." }
+                    else { rows = listOf(FuelSession(System.currentTimeMillis(), vehicle.id, vehicle.name, l, p, vehicle.fuelType, place.trim(), System.currentTimeMillis())) + rows; writeFuelSessions(prefs, rows); GitHubSoundEffects.play(context, "fuel_saved", prefs.getBoolean("setting_sound_effects", true)); litres = ""; place = ""; message = "Tankbeurt opgeslagen." }
                 }, enabled = !vehicle.electric, modifier = Modifier.fillMaxWidth()) { Text("Tankbeurt opslaan") }
                 if (message.isNotBlank()) Text(message, color = Forest, fontSize = 12.sp)
             }
@@ -2130,6 +2134,7 @@ private fun SettingsTab(
     var bluetoothAutoVehicle by remember { mutableStateOf(prefs.getBoolean("setting_bluetooth_auto_vehicle", false)) }
     var bluetoothAutoStart by remember { mutableStateOf(prefs.getBoolean("setting_bluetooth_auto_start", false)) }
     var updateNotifications by remember { mutableStateOf(prefs.getBoolean("setting_update_notifications", false)) }
+    var showThemes by remember { mutableStateOf(prefs.getBoolean("setting_themes_expanded", false)) }
     val announcementPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         onCommunityAnnouncementsChange(granted)
     }
@@ -2152,11 +2157,21 @@ private fun SettingsTab(
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = CardSurface), elevation = CardDefaults.cardElevation(2.dp)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Weergave", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("Kies een kleurstijl voor VLOTRIT.", color = Muted, fontSize = 13.sp)
-                val themes = listOf("system" to "Auto", "light" to "Licht", "dark" to "Donker", "ocean" to "Oceaan", "forest" to "Bos", "sunset" to "Zonsondergang", "lavender" to "Lavendel", "sand" to "Zand", "mint" to "Mint", "rose" to "Roze", "slate" to "Leisteen", "midnight" to "Middernacht", "coral" to "Koraal", "violet" to "Violet", "emerald" to "Smaragd", "amber" to "Amber", "berry" to "Bessen", "cyan" to "Cyaan", "neon" to "Neon")
-                themes.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) { row.forEach { (value, label) -> FilterChip(selected = themeMode == value, onClick = { onThemeChange(value) }, label = { Text(label, fontSize = 11.sp) }, modifier = Modifier.weight(1f)) }; repeat(3 - row.size) { Spacer(Modifier.weight(1f)) } } }
-                TextButton(onClick = { onThemeChange("system") }, modifier = Modifier.align(Alignment.End)) { Text("Thema resetten") }
+                Row(Modifier.fillMaxWidth().clickable {
+                    showThemes = !showThemes
+                    prefs.edit().putBoolean("setting_themes_expanded", showThemes).apply()
+                }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text("Weergave", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(if (showThemes) "Kies een kleurstijl voor VLOTRIT." else "Huidig thema: ${themeMode.replaceFirstChar { it.uppercase() }}" , color = Muted, fontSize = 13.sp)
+                    }
+                    Text(if (showThemes) "▲" else "▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+                if (showThemes) {
+                    val themes = listOf("system" to "Auto", "light" to "Licht", "dark" to "Donker", "ocean" to "Oceaan", "forest" to "Bos", "sunset" to "Zonsondergang", "lavender" to "Lavendel", "sand" to "Zand", "mint" to "Mint", "rose" to "Roze", "slate" to "Leisteen", "midnight" to "Middernacht", "coral" to "Koraal", "violet" to "Violet", "emerald" to "Smaragd", "amber" to "Amber", "berry" to "Bessen", "cyan" to "Cyaan", "neon" to "Neon")
+                    themes.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) { row.forEach { (value, label) -> FilterChip(selected = themeMode == value, onClick = { onThemeChange(value) }, label = { Text(label, fontSize = 11.sp) }, modifier = Modifier.weight(1f)) }; repeat(3 - row.size) { Spacer(Modifier.weight(1f)) } } }
+                    TextButton(onClick = { onThemeChange("system") }, modifier = Modifier.align(Alignment.End)) { Text("Thema resetten") }
+                }
             }
         }
         Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = CardSurface)) {
@@ -2249,6 +2264,7 @@ private fun SettingsTab(
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)) {
                 Text("Voorkeuren", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                 SettingToggle("Geluidseffecten", "Schakel de kleine geluidjes van VLOTRIT in of uit.", soundEffects, onSoundChange)
+                Text("Je kunt de audio aanpassen via GitHub: vervang de mp3-bestanden in de map sounds. De app haalt de nieuwste versie op wanneer een effect wordt afgespeeld en bewaart die ook voor offline gebruik.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
                 HorizontalDivider()
                 SettingToggle("Schudden voor willekeur", "Schud op het startscherm om een opgeslagen rit te kiezen.", shakeToSelect, onShakeChange)
                 HorizontalDivider()
@@ -2346,7 +2362,7 @@ private fun AppInfoTab(context: Context) {
     LaunchedEffect(Unit) {
         while (true) {
             try {
-                val latest = withContext(Dispatchers.IO) { fetchInfoMessage() }
+                val latest = withContext(Dispatchers.IO) { fetchInfoMessage(context) }
                 storeInfoMessage(context, latest)
                 infoMessage = latest
             } catch (_: Exception) {
@@ -2776,19 +2792,6 @@ private fun openExternal(context: Context, value: String) {
     try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) { }
 }
 
-private fun playEasterEggSound(horn: Boolean = false, fanfare: Boolean = false) {
-    val generator = runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 100) }.getOrNull() ?: return
-    val tone = if (horn) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP2
-    if (fanfare) {
-        val handler = Handler(Looper.getMainLooper())
-        listOf(0L, 220L, 440L, 720L).forEach { delayMs -> handler.postDelayed({ runCatching { generator.startTone(tone, 170) } }, delayMs) }
-        handler.postDelayed({ runCatching { generator.release() } }, 1050L)
-    } else {
-        runCatching { generator.startTone(tone, if (horn) 360 else 460) }
-        Handler(Looper.getMainLooper()).postDelayed({ runCatching { generator.release() } }, 650L)
-    }
-}
-
 @Composable
 private fun StationMap(stations: List<NearbyStation>, center: Pair<Double, Double>, hasGpsCenter: Boolean, modifier: Modifier = Modifier) {
     val markers = remember(stations) {
@@ -2853,7 +2856,19 @@ private fun readPlannerFavorites(prefs: android.content.SharedPreferences): List
 
 private fun writePlannerFavorites(prefs: android.content.SharedPreferences, rows: List<PlannerFavorite>) {
     val a = JSONArray(); rows.forEach { a.put(JSONObject().put("id", it.id).put("name", it.name).put("origin", it.origin).put("destination", it.destination).put("via", JSONArray(it.via)).put("roundTrip", it.roundTrip)) }
-    prefs.edit().putString("planner_favorites", a.toString()).apply()
+    val addresses = rows.flatMap { listOf(it.origin, it.destination) + it.via }
+        .map(String::trim).filter(String::isNotBlank).distinctBy { it.lowercase(Locale.ROOT) }
+    prefs.edit().putString("planner_favorites", a.toString())
+        .putString("planner_saved_addresses", JSONArray(addresses).toString()).apply()
+}
+
+private fun readPlannerSavedAddresses(prefs: android.content.SharedPreferences): List<String> {
+    val explicit = runCatching {
+        val saved = JSONArray(prefs.getString("planner_saved_addresses", "[]"))
+        (0 until saved.length()).map { saved.optString(it).trim() }
+    }.getOrDefault(emptyList())
+    val fromRoutes = readPlannerFavorites(prefs).flatMap { listOf(it.origin, it.destination) + it.via }
+    return (explicit + fromRoutes).map(String::trim).filter(String::isNotBlank).distinctBy { it.lowercase(Locale.ROOT) }
 }
 
 @Composable
@@ -2873,11 +2888,7 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
     var error by remember { mutableStateOf("") }
     var result by remember { mutableStateOf<PlannedRoute?>(null) }
     var favorites by remember { mutableStateOf(readPlannerFavorites(prefs)) }
-    val savedAddresses = remember(favorites) {
-        favorites.flatMap { listOf(it.origin, it.destination) + it.via }
-            .map(String::trim).filter(String::isNotBlank)
-            .distinctBy { it.lowercase(Locale.ROOT) }
-    }
+    var savedAddresses by remember { mutableStateOf(readPlannerSavedAddresses(prefs)) }
     var favoriteName by remember { mutableStateOf("") }
     var favoriteStatus by remember { mutableStateOf("") }
     var routeFavoriteMenu by remember { mutableStateOf(false) }
@@ -2913,7 +2924,7 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(origin, { origin = it; result = null }, modifier = Modifier.weight(1f), label = { Text("Beginlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
-                IconButton(onClick = { favorites = readPlannerFavorites(prefs); showOriginFavorites = true }) {
+                IconButton(onClick = { favorites = readPlannerFavorites(prefs); savedAddresses = readPlannerSavedAddresses(prefs); showOriginFavorites = true }) {
                     Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -2925,7 +2936,7 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
                 }, modifier = Modifier.weight(1f)) { Text("Mijn locatie") }
                 OutlinedButton(onClick = {
                     if (origin.isBlank() || destination.isBlank()) favoriteStatus = "Vul eerst een begin- en eindlocatie in."
-                    else { val f = PlannerFavorite(System.currentTimeMillis(), favoriteName.ifBlank { "$origin → $destination" }, origin.trim(), destination.trim(), viaPoints.filter { it.isNotBlank() }, roundTrip); favorites = listOf(f) + favorites; writePlannerFavorites(prefs, favorites); favoriteStatus = "Route opgeslagen bij favorieten."; favoriteName = "" }
+                    else { val f = PlannerFavorite(System.currentTimeMillis(), favoriteName.ifBlank { "$origin → $destination" }, origin.trim(), destination.trim(), viaPoints.filter { it.isNotBlank() }, roundTrip); favorites = listOf(f) + favorites; writePlannerFavorites(prefs, favorites); savedAddresses = readPlannerSavedAddresses(prefs); favoriteStatus = "Route opgeslagen bij favorieten."; favoriteName = "" }
                 }, modifier = Modifier.weight(1f)) { Text("Bewaar favoriet") }
             }
             OutlinedTextField(favoriteName, { favoriteName = it }, Modifier.fillMaxWidth(), label = { Text("Naam favoriet (optioneel)") }, singleLine = true)
@@ -2947,7 +2958,7 @@ private fun RoutePlanner(context: Context, prefs: android.content.SharedPreferen
             TextButton(onClick = { viaPoints = viaPoints + ""; result = null }, enabled = viaPoints.size < 6) { Text("+ Tussenstop toevoegen", color = Forest) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(destination, { destination = it; result = null }, modifier = Modifier.weight(1f), label = { Text("Eindlocatie") }, singleLine = true, shape = RoundedCornerShape(13.dp))
-                IconButton(onClick = { favorites = readPlannerFavorites(prefs); showDestinationFavorites = true }) {
+                IconButton(onClick = { favorites = readPlannerFavorites(prefs); savedAddresses = readPlannerSavedAddresses(prefs); showDestinationFavorites = true }) {
                     Text("▼", color = Forest, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
             }
@@ -3530,6 +3541,7 @@ private fun finishBluetoothTrip(context: Context, prefs: android.content.SharedP
     context.stopService(Intent(context, RouteTrackingService::class.java))
     cancelLongTripReminder(context, prefs)
     context.getSystemService(NotificationManager::class.java).cancel(TRACKING_NOTIFICATION_ID)
+    GitHubSoundEffects.play(context, "trip_stop", prefs.getBoolean("setting_sound_effects", true))
 }
 
 internal fun handleBluetoothConnectionSnapshot(context: Context, connectedAddresses: Set<String>) {
@@ -3968,4 +3980,5 @@ private fun Float.euro() = NumberFormat.getCurrencyInstance(Locale("nl", "NL")).
 private fun Date.clock() = SimpleDateFormat("dd-MM HH:mm", Locale("nl", "NL")).format(this)
 private fun Date.dateTime() = SimpleDateFormat("dd-MM-yyyy HH:mm", Locale("nl", "NL")).format(this)
 private fun Long.dateTimeOrUnknown() = if (this > 0L) Date(this).dateTime() else "Niet beschikbaar"
+
 

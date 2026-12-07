@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 
 internal data class CommunityAnnouncement(val id: String, val title: String, val message: String)
 
@@ -42,10 +43,28 @@ internal fun fetchCommunityAnnouncement(context: Context): CommunityAnnouncement
 /** The plain text file is only the message shown at the top of Info; it never creates a notification. */
 internal data class InfoMessage(val text: String)
 
-internal fun fetchInfoMessage(): InfoMessage? {
-    val text = getRemoteText(INFO_MESSAGE_URL, "VLOTRIT Android/1.57 (info message)")
-        ?.lineSequence()?.filterNot { it.trimStart().startsWith("#") }?.joinToString("\n")?.trim().orEmpty()
-    return text.takeIf { it.isNotBlank() }?.let(::InfoMessage)
+internal fun fetchInfoMessage(context: Context): InfoMessage? {
+    val payload = getRemoteText(INFO_MESSAGE_URL, "VLOTRIT Android/1.58 (info message)").orEmpty()
+    if (payload.isBlank()) return null
+    val sections = linkedMapOf<String, StringBuilder>()
+    var activeLanguage: String? = null
+    var hasLanguageSections = false
+    val legacy = StringBuilder()
+    payload.lineSequence().forEach { line ->
+        val marker = Regex("^\\s*\\[([a-z]{2})]\\s*$", RegexOption.IGNORE_CASE).matchEntire(line)
+        if (marker != null) {
+            hasLanguageSections = true
+            activeLanguage = marker.groupValues[1].lowercase(Locale.ROOT)
+            sections.getOrPut(activeLanguage!!) { StringBuilder() }
+        } else if (!line.trimStart().startsWith("#")) {
+            if (activeLanguage == null) legacy.appendLine(line) else sections.getOrPut(activeLanguage!!) { StringBuilder() }.appendLine(line)
+        }
+    }
+    val language = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("setting_language", "en") ?: "en"
+    val selected = if (hasLanguageSections) sequenceOf(language, "en", "nl", "de", "fr")
+        .distinct().mapNotNull { sections[it]?.toString()?.trim()?.takeIf(String::isNotBlank) }.firstOrNull().orEmpty()
+    else legacy.toString().trim()
+    return selected.takeIf { it.isNotBlank() }?.let(::InfoMessage)
 }
 
 internal fun cachedInfoMessage(context: Context): InfoMessage? = context
@@ -59,3 +78,4 @@ internal fun storeInfoMessage(context: Context, message: InfoMessage?) {
 }
 
 internal const val INFO_MESSAGE_URL = "https://raw.githubusercontent.com/Redglowmk3/vlotrit/main/bericht.txt"
+

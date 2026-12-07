@@ -1,4 +1,4 @@
-﻿# VLOTRIT Android
+# VLOTRIT Android
 
 ## Automatische Android-releases
 
@@ -10,4 +10,9 @@ Na het bijwerken van versiecode en bronbestanden push je naar `main`; GitHub bou
 
 ## Bericht aan VLOTRIT-gebruikers
 
-Pas `bericht.txt` op de branch `main` aan: vervang de commentaarregels door je bericht. Info haalt deze tekst op wanneer gebruikers de pagina openen en ververst zolang die openstaat. Dit tekstbericht maakt nooit een melding. Meldingen komen uitsluitend uit `announcement.json` en worden volgens de bestaande periodieke synchronisatie gecontroleerd; Android kan die controle uitstellen.
+Pas `bericht.txt` op de branch `main` aan. Gebruik taalblokken zoals `[nl]`, `[en]`, `[de]` en `[fr]`, elk gevolgd door het bericht op de volgende regels. De app toont de gekozen taal en valt terug op Engels als die ontbreekt. Info haalt de tekst op wanneer gebruikers de pagina openen en ververst zolang die openstaat. Dit tekstbericht maakt nooit een melding. Meldingen komen uitsluitend uit `announcement.json` en worden volgens de bestaande periodieke synchronisatie gecontroleerd; Android kan die controle uitstellen.
+
+## Geluidseffecten aanpassen
+
+Vervang of voeg MP3-bestanden toe in `sounds/` op de branch `main`. Gebruik deze vaste bestandsnamen: `trip_start.mp3`, `trip_stop.mp3`, `workday_start.mp3`, `workday_stop.mp3`, `fuel_saved.mp3`, `charge_saved.mp3`, `horn.mp3`, `fanfare.mp3` en `easter_egg.mp3`. De app haalt het bestand bij het afspelen rechtstreeks op van GitHub en bewaart de laatste versie lokaal voor offline gebruik. Een nieuw bestand wordt bij een volgend geluidseffect gebruikt. Houd bestanden kort en klein (maximaal 1,5 MB).
+
