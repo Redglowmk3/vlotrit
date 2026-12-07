@@ -1,14 +1,14 @@
 {
   "enabled": true,
-  "id": "voorbeeld-2",
+  "id": "nieuws-2026-12-07",
   "title": "VLOTRIT",
-  "message": "Er is nieuws over VLOTRIT open de app en ga naar info.",
+  "message": "Er is nieuws over VLOTRIT. Open de app en ga naar Info.",
   "title_en": "VLOTRIT",
-  "message_en": "There is news about VLOTRIT.",
+  "message_en": "There is news about VLOTRIT. Open the app and go to Info.",
   "title_nl": "VLOTRIT",
-  "message_nl": "Er is nieuws over VLOTRIT.",
+  "message_nl": "Er is nieuws over VLOTRIT. Open de app en ga naar Info.",
   "title_de": "VLOTRIT",
-  "message_de": "Es gibt Neuigkeiten zu VLOTRIT.",
+  "message_de": "Es gibt Neuigkeiten zu VLOTRIT. Öffne die App und gehe zu Info.",
   "title_fr": "VLOTRIT",
-  "message_fr": "Il y a des nouvelles concernant VLOTRIT."
+  "message_fr": "Il y a des nouvelles concernant VLOTRIT. Ouvrez l’application et consultez Infos."
 }
