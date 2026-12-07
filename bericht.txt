@@ -1,17 +1,17 @@
 [nl]
 Welkom bij VLOTRIT
-We zoeken momenteel testers.
-Lijkt dit je leuk? Je bent welkom op onze Discordserver. 😁
+We zoeken momenteel testers.😁
+Lijkt dit je leuk? Je bent welkom op onze Discordserver.💬 
 [en]
 Welcome to VLOTRIT
-We are currently looking for testers.
-Interested? Feel free to join our Discord server. 😁
+We are currently looking for testers.😁
+Interested? Feel free to join our Discord server.💬 
 [de]
 Willkommen bei VLOTRIT
-Wir suchen derzeit Tester.
-Hast du Interesse? Dann tritt gerne unserem Discord-Server bei. 😁
+Wir suchen derzeit Tester.😁
+Hast du Interesse? Dann tritt gerne unserem Discord-Server bei.💬 
 [fr]
 Bienvenue sur VLOTRIT
-Nous recherchons actuellement des testeurs.
-Cela vous intéresse ? Rejoignez notre serveur Discord. 😁
+Nous recherchons actuellement des testeurs.😁
+Cela vous intéresse ? Rejoignez notre serveur Discord.💬 
 
